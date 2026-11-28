@@ -116,10 +116,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: node --test --test-concurrency=1 tests/ui/galeria.ui.mjs
 
-      # Fase 22.8.9.10.6 — WhatsApp OFICIAL (Meta, envio por modelo): envio individual, prévia, idempotência, resultado
-      # desconhecido, histórico, bloqueios, liberação de reenvio e campanha de aniversário. Backend falso em memória na
-      # própria origem (porta 5320); qualquer requisição externa é abortada e reprova o teste. Nada fala com a Meta.
-      - name: Testes de interface (WhatsApp oficial)
+      # WhatsApp pelo link `wa.me` (Fases 1 a 3): diálogo de mensagem, aniversariantes, mensagens padrão e ausência das
+      # telas antigas (Evolution e WhatsApp oficial). Backend falso em memória na própria origem (porta 5320); qualquer
+      # requisição externa é abortada e reprova o teste. `window.open` é trocado por um registro: nada é aberto nem enviado.
+      - name: Testes de interface (WhatsApp via wa.me)
         if: ${{ !cancelled() }}
         run: node --test --test-concurrency=1 tests/ui/whatsapp.ui.mjs
 

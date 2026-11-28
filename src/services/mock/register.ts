@@ -10,7 +10,6 @@ import { registerVendasMocks } from "./vendas.mock";
 import { registerCaixasMocks } from "./caixas.mock";
 import { registerRelatoriosMocks } from "./relatorios.mock";
 import { registerDashboardMocks } from "./dashboard.mock";
-import { registerIntegracoesMocks } from "./integracoes.mock";
 import { registerMediaMocks } from "./media.mock";
 import { registerGaleriaMocks } from "./galeria.mock";
 
@@ -41,7 +40,6 @@ export function registrarMocks(): void {
   registerCaixasMocks();
   registerRelatoriosMocks();
   registerDashboardMocks();
-  registerIntegracoesMocks();
   registerMediaMocks();
   registerGaleriaMocks();
 }

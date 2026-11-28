@@ -19,7 +19,7 @@ export interface DadosLoja {
 
 /**
  * Fase 22.8.9.10.7.3 — mensagem padrão de WhatsApp: texto de APOIO, salvo nas configurações, que o operador escolhe e
- * edita no dialog de envio. Não é template da Meta e não é enviada por si.
+ * edita no diálogo do link `wa.me` antes de abrir a conversa. Não é enviada por si.
  */
 export interface MensagemPadraoWhatsapp {
   id: string;

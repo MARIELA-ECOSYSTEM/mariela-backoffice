@@ -10,7 +10,6 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AvatarPessoa } from "@/components/common/pessoa-card";
 import { CodigoBadge } from "@/components/common/codigo-badge";
 import { BotaoWhatsapp } from "@/components/cadastros/botao-whatsapp";
-import { BotaoWhatsappOficial } from "@/components/whatsapp-oficial/botao-whatsapp-oficial";
 import { useVendasDoCliente } from "@/hooks/use-cadastros";
 import { formatarData, formatarMoeda } from "@/utils/format";
 import { formatarTelefone, idade, numeroWhatsapp, rotuloUltimaCompra } from "@/utils/cliente";
@@ -31,13 +30,11 @@ export function ClienteDetalhe({
   cliente,
   onOpenChange,
   onEnviarMensagem,
-  onEnviarOficial,
 }: {
   cliente: Cliente | null;
   onOpenChange: (aberto: boolean) => void;
+  /** Abre o diálogo de mensagem do link `wa.me`. */
   onEnviarMensagem: (cliente: Cliente) => void;
-  /** Fase 22.8.9.10.6 — envio pelo WhatsApp oficial (Meta). Sem ela, só o botão do link `wa.me` aparece. */
-  onEnviarOficial?: (cliente: Cliente) => void;
 }) {
   const vendas = useVendasDoCliente(cliente?.id ?? null);
   const anos = idade(cliente?.dataNascimento ?? null);
@@ -57,14 +54,6 @@ export function ClienteDetalhe({
               <div className="space-y-1.5">
                 <CodigoBadge codigo={cliente.codigo} />
                 <div className="flex flex-wrap gap-2">
-                  {onEnviarOficial ? (
-                    <BotaoWhatsappOficial
-                      nome={cliente.nome}
-                      temTelefone={numeroWhatsapp(cliente) !== ""}
-                      variante="botao"
-                      onClick={() => onEnviarOficial(cliente)}
-                    />
-                  ) : null}
                   <BotaoWhatsapp
                     nome={cliente.nome}
                     numero={numeroWhatsapp(cliente)}

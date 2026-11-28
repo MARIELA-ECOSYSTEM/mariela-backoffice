@@ -17,10 +17,8 @@ import { Route as BackofficeClientesRouteImport } from './routes/_backoffice/cli
 import { Route as BackofficeConfiguracoesRouteImport } from './routes/_backoffice/configuracoes'
 import { Route as BackofficeDashboardRouteImport } from './routes/_backoffice/dashboard'
 import { Route as BackofficeFornecedoresRouteImport } from './routes/_backoffice/fornecedores'
-import { Route as BackofficeIntegracoesRouteImport } from './routes/_backoffice/integracoes'
 import { Route as BackofficeRelatoriosRouteImport } from './routes/_backoffice/relatorios'
 import { Route as BackofficeVendedoresRouteImport } from './routes/_backoffice/vendedores'
-import { Route as BackofficeWhatsappRouteImport } from './routes/_backoffice/whatsapp'
 import { Route as BackofficeCaixaIndexRouteImport } from './routes/_backoffice/caixa.index'
 import { Route as BackofficeCaixaIdRouteImport } from './routes/_backoffice/caixa.$id'
 import { Route as BackofficeCampanhasIndexRouteImport } from './routes/_backoffice/campanhas/index'
@@ -76,11 +74,6 @@ const BackofficeFornecedoresRoute = BackofficeFornecedoresRouteImport.update({
   path: '/fornecedores',
   getParentRoute: () => BackofficeRoute,
 } as any)
-const BackofficeIntegracoesRoute = BackofficeIntegracoesRouteImport.update({
-  id: '/integracoes',
-  path: '/integracoes',
-  getParentRoute: () => BackofficeRoute,
-} as any)
 const BackofficeRelatoriosRoute = BackofficeRelatoriosRouteImport.update({
   id: '/relatorios',
   path: '/relatorios',
@@ -89,11 +82,6 @@ const BackofficeRelatoriosRoute = BackofficeRelatoriosRouteImport.update({
 const BackofficeVendedoresRoute = BackofficeVendedoresRouteImport.update({
   id: '/vendedores',
   path: '/vendedores',
-  getParentRoute: () => BackofficeRoute,
-} as any)
-const BackofficeWhatsappRoute = BackofficeWhatsappRouteImport.update({
-  id: '/whatsapp',
-  path: '/whatsapp',
   getParentRoute: () => BackofficeRoute,
 } as any)
 const BackofficeCaixaIndexRoute = BackofficeCaixaIndexRouteImport.update({
@@ -185,10 +173,8 @@ export interface FileRoutesByFullPath {
   '/configuracoes': typeof BackofficeConfiguracoesRoute
   '/dashboard': typeof BackofficeDashboardRoute
   '/fornecedores': typeof BackofficeFornecedoresRoute
-  '/integracoes': typeof BackofficeIntegracoesRoute
   '/relatorios': typeof BackofficeRelatoriosRoute
   '/vendedores': typeof BackofficeVendedoresRoute
-  '/whatsapp': typeof BackofficeWhatsappRoute
   '/caixa/$id': typeof BackofficeCaixaIdRoute
   '/campanhas/$id': typeof BackofficeCampanhasIdRoute
   '/colecoes/$id': typeof BackofficeColecoesIdRoute
@@ -213,10 +199,8 @@ export interface FileRoutesByTo {
   '/configuracoes': typeof BackofficeConfiguracoesRoute
   '/dashboard': typeof BackofficeDashboardRoute
   '/fornecedores': typeof BackofficeFornecedoresRoute
-  '/integracoes': typeof BackofficeIntegracoesRoute
   '/relatorios': typeof BackofficeRelatoriosRoute
   '/vendedores': typeof BackofficeVendedoresRoute
-  '/whatsapp': typeof BackofficeWhatsappRoute
   '/caixa/$id': typeof BackofficeCaixaIdRoute
   '/campanhas/$id': typeof BackofficeCampanhasIdRoute
   '/colecoes/$id': typeof BackofficeColecoesIdRoute
@@ -243,10 +227,8 @@ export interface FileRoutesById {
   '/_backoffice/configuracoes': typeof BackofficeConfiguracoesRoute
   '/_backoffice/dashboard': typeof BackofficeDashboardRoute
   '/_backoffice/fornecedores': typeof BackofficeFornecedoresRoute
-  '/_backoffice/integracoes': typeof BackofficeIntegracoesRoute
   '/_backoffice/relatorios': typeof BackofficeRelatoriosRoute
   '/_backoffice/vendedores': typeof BackofficeVendedoresRoute
-  '/_backoffice/whatsapp': typeof BackofficeWhatsappRoute
   '/_backoffice/caixa/$id': typeof BackofficeCaixaIdRoute
   '/_backoffice/campanhas/$id': typeof BackofficeCampanhasIdRoute
   '/_backoffice/colecoes/$id': typeof BackofficeColecoesIdRoute
@@ -273,10 +255,8 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/dashboard'
     | '/fornecedores'
-    | '/integracoes'
     | '/relatorios'
     | '/vendedores'
-    | '/whatsapp'
     | '/caixa/$id'
     | '/campanhas/$id'
     | '/colecoes/$id'
@@ -301,10 +281,8 @@ export interface FileRouteTypes {
     | '/configuracoes'
     | '/dashboard'
     | '/fornecedores'
-    | '/integracoes'
     | '/relatorios'
     | '/vendedores'
-    | '/whatsapp'
     | '/caixa/$id'
     | '/campanhas/$id'
     | '/colecoes/$id'
@@ -330,10 +308,8 @@ export interface FileRouteTypes {
     | '/_backoffice/configuracoes'
     | '/_backoffice/dashboard'
     | '/_backoffice/fornecedores'
-    | '/_backoffice/integracoes'
     | '/_backoffice/relatorios'
     | '/_backoffice/vendedores'
-    | '/_backoffice/whatsapp'
     | '/_backoffice/caixa/$id'
     | '/_backoffice/campanhas/$id'
     | '/_backoffice/colecoes/$id'
@@ -415,13 +391,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BackofficeFornecedoresRouteImport
       parentRoute: typeof BackofficeRoute
     }
-    '/_backoffice/integracoes': {
-      id: '/_backoffice/integracoes'
-      path: '/integracoes'
-      fullPath: '/integracoes'
-      preLoaderRoute: typeof BackofficeIntegracoesRouteImport
-      parentRoute: typeof BackofficeRoute
-    }
     '/_backoffice/relatorios': {
       id: '/_backoffice/relatorios'
       path: '/relatorios'
@@ -434,13 +403,6 @@ declare module '@tanstack/react-router' {
       path: '/vendedores'
       fullPath: '/vendedores'
       preLoaderRoute: typeof BackofficeVendedoresRouteImport
-      parentRoute: typeof BackofficeRoute
-    }
-    '/_backoffice/whatsapp': {
-      id: '/_backoffice/whatsapp'
-      path: '/whatsapp'
-      fullPath: '/whatsapp'
-      preLoaderRoute: typeof BackofficeWhatsappRouteImport
       parentRoute: typeof BackofficeRoute
     }
     '/_backoffice/caixa/': {
@@ -557,10 +519,8 @@ interface BackofficeRouteChildren {
   BackofficeConfiguracoesRoute: typeof BackofficeConfiguracoesRoute
   BackofficeDashboardRoute: typeof BackofficeDashboardRoute
   BackofficeFornecedoresRoute: typeof BackofficeFornecedoresRoute
-  BackofficeIntegracoesRoute: typeof BackofficeIntegracoesRoute
   BackofficeRelatoriosRoute: typeof BackofficeRelatoriosRoute
   BackofficeVendedoresRoute: typeof BackofficeVendedoresRoute
-  BackofficeWhatsappRoute: typeof BackofficeWhatsappRoute
   BackofficeCaixaIdRoute: typeof BackofficeCaixaIdRoute
   BackofficeCampanhasIdRoute: typeof BackofficeCampanhasIdRoute
   BackofficeColecoesIdRoute: typeof BackofficeColecoesIdRoute
@@ -584,10 +544,8 @@ const BackofficeRouteChildren: BackofficeRouteChildren = {
   BackofficeConfiguracoesRoute: BackofficeConfiguracoesRoute,
   BackofficeDashboardRoute: BackofficeDashboardRoute,
   BackofficeFornecedoresRoute: BackofficeFornecedoresRoute,
-  BackofficeIntegracoesRoute: BackofficeIntegracoesRoute,
   BackofficeRelatoriosRoute: BackofficeRelatoriosRoute,
   BackofficeVendedoresRoute: BackofficeVendedoresRoute,
-  BackofficeWhatsappRoute: BackofficeWhatsappRoute,
   BackofficeCaixaIdRoute: BackofficeCaixaIdRoute,
   BackofficeCampanhasIdRoute: BackofficeCampanhasIdRoute,
   BackofficeColecoesIdRoute: BackofficeColecoesIdRoute,

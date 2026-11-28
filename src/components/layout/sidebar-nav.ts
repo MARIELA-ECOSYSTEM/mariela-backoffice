@@ -7,8 +7,6 @@ import {
   Landmark,
   LayoutDashboard,
   Megaphone,
-  MessageCircle,
-  Plug,
   Settings,
   ShoppingBag,
   Sparkles,
@@ -64,13 +62,6 @@ export const NAV_GRUPOS: NavGrupo[] = [
     itens: [
       { label: "Relatórios", to: "/relatorios", icon: BarChart3 },
       { label: "Configurações", to: "/configuracoes", icon: Settings },
-    ],
-  },
-  {
-    titulo: "Integrações",
-    itens: [
-      { label: "Integrações", to: "/integracoes", icon: Plug },
-      { label: "WhatsApp oficial", to: "/whatsapp", icon: MessageCircle },
     ],
   },
 ];

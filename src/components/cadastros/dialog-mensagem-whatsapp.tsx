@@ -20,7 +20,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useConfiguracoes } from "@/hooks/use-configuracoes";
-import type { TipoDestinatarioWhatsapp } from "@/services/api/whatsapp.api";
 import { abrirConversaWhatsapp } from "@/services/whatsapp/abrir-conversa";
 import { TEMPLATES_WHATSAPP, type TipoMensagemWhatsapp } from "@/services/whatsapp/messages";
 import { formatarTelefone } from "@/utils/cliente";
@@ -29,6 +28,9 @@ import {
   montarLinkWhatsapp,
   preencherNome,
 } from "@/utils/whatsapp-link";
+
+/** Tipo do cadastro do destinatário. */
+export type TipoDestinatarioWhatsapp = "CLIENTE" | "FORNECEDOR" | "VENDEDOR";
 
 /**
  * Destinatário genérico: serve para cliente, fornecedor e vendedor. `tipoMensagem` escolhe a sugestão de texto.

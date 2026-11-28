@@ -1,8 +1,6 @@
 /**
- * Mensagens pré-definidas do WhatsApp.
- *
- * Centralizadas aqui para que, no futuro, o administrador possa configurá-las em
- * Configurações → Integrações → WhatsApp sem alterar nenhum componente de UI.
+ * Sugestões de mensagem de WhatsApp da loja ("Sugestão da loja" no diálogo do link `wa.me`). As mensagens que o
+ * administrador cadastra ficam em Configurações → Mensagens de WhatsApp.
  */
 
 export type TipoMensagemWhatsapp = "geral" | "aniversario" | "fornecedor" | "vendedor";
@@ -59,22 +57,4 @@ export function primeiroNome(nome: string): string {
 /** Monta a mensagem final substituindo as variáveis do template. */
 export function montarMensagem(tipo: TipoMensagemWhatsapp, nome: string): string {
   return TEMPLATES_WHATSAPP[tipo].corpo.replaceAll("{{nome}}", primeiroNome(nome));
-}
-
-/**
- * Mensagem em lote de aniversário (Dialog de Aniversariantes).
- * Não contém `{{nome}}`: a personalização com o primeiro nome de cada cliente é
- * aplicada automaticamente no envio (ver `montarMensagemLote`).
- */
-export const MENSAGEM_ANIVERSARIO_LOTE = `🎉 Feliz Aniversário! 🎂
-
-A Mariela Moda Feminina deseja um dia maravilhoso repleto de alegrias e conquistas! ✨
-
-Como presente especial, você ganhou 10% de desconto na sua próxima compra! 🎁
-
-Venha nos visitar! 💜`;
-
-/** Prefixa a saudação personalizada ao corpo escrito pelo administrador. */
-export function montarMensagemLote(corpo: string, nome: string): string {
-  return `Olá, ${primeiroNome(nome)}!\n\n${corpo.replaceAll("{{nome}}", primeiroNome(nome))}`;
 }
