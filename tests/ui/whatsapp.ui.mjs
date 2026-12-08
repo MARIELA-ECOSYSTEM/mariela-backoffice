@@ -60,6 +60,58 @@ const CLIENTES = [
   cliente(CRIS, "Cris Fictícia", "83900000003", 1992),
 ];
 
+/** v0.1.7 — Fornecedores e Vendedores usam o mesmo botão e o mesmo diálogo (telefone do cadastro). */
+const FORNECEDORES = [
+  fornecedor("65f1a2b3c4d5e6f7a8b9d0d1", "Lia Fornecedora Fictícia", "(11) 98765-4321"),
+  // Telefone é opcional no fornecedor: sem ele, o botão só avisa.
+  fornecedor("65f1a2b3c4d5e6f7a8b9d0d2", "Malha Sem Telefone Fictícia", ""),
+];
+const VENDEDORES = [
+  // Já com o DDI 55: o link não pode duplicá-lo.
+  vendedor("65f1a2b3c4d5e6f7a8b9e0d1", "Nina Vendedora Fictícia", "5583988887777"),
+  // Celular sem o nono dígito: recusado, nunca completado.
+  vendedor("65f1a2b3c4d5e6f7a8b9e0d2", "Olga Vendedora Fictícia", "8388887777"),
+];
+
+function fornecedor(id, nome, telefone) {
+  return {
+    id,
+    codigo: `FOR-${id.slice(-4)}`,
+    nome,
+    foto: null,
+    contato: "",
+    telefone,
+    email: "",
+    cnpj: "",
+    instagram: "",
+    observacao: "",
+    endereco: null,
+    criadoEm: "2025-01-10T12:00:00.000Z",
+    atualizadoEm: "2025-01-10T12:00:00.000Z",
+    produtosVinculados: 0,
+    valorEmCusto: 0,
+    ultimaEntrada: null,
+  };
+}
+
+function vendedor(id, nome, telefone) {
+  return {
+    id,
+    codigo: `VEN-${id.slice(-4)}`,
+    nome,
+    foto: null,
+    telefone,
+    dataNascimento: null,
+    observacao: "",
+    ativo: true,
+    criadoEm: "2025-01-10T12:00:00.000Z",
+    atualizadoEm: "2025-01-10T12:00:00.000Z",
+    vendas: 0,
+    totalVendido: 0,
+    ultimaVenda: null,
+  };
+}
+
 /** Mensagens padrão iniciais do backend falso (Configurações → Mensagens de WhatsApp). */
 const MENSAGENS_PADRAO = [
   {
@@ -141,6 +193,10 @@ function criarBackend() {
       });
     }
     if (metodo === "GET" && caminho === "/clientes") return json(route, 200, { data: CLIENTES });
+    if (metodo === "GET" && caminho === "/fornecedores")
+      return json(route, 200, { data: FORNECEDORES });
+    if (metodo === "GET" && caminho === "/vendedores")
+      return json(route, 200, { data: VENDEDORES });
 
     // Configuração (mensagens padrão), com as mesmas regras do backend.
     if (metodo === "GET" && caminho === "/configuracoes")
@@ -444,6 +500,85 @@ describe("WhatsApp via link wa.me (Fase 1)", () => {
     await d.getByRole("button", { name: "Cancelar" }).click();
     await esperarAte(async () => (await d.count()) === 0, "diálogo da mensagem fechado");
     assert.deepEqual(await aberturas(s), []);
+    assert.deepEqual(escritas(s), []);
+    await s.encerrar();
+  });
+});
+
+// ─── v0.1.7 — os mesmos botões em Fornecedores e Vendedores ─────────────────────────────────────────────────────────
+
+describe("WhatsApp em Fornecedores e Vendedores (v0.1.7)", () => {
+  /** Abre a tela e espera o botão do primeiro cadastro (todos os cards já carregados). */
+  async function abrirTela(s, rota, primeiro) {
+    await s.pagina.goto(`${BASE}${rota}`);
+    await s.pagina
+      .getByRole("button", { name: `Abrir conversa no WhatsApp com ${primeiro}` })
+      .waitFor({ timeout: 60_000 });
+  }
+
+  test("fornecedor: sugestão de fornecedor com o primeiro nome; telefone formatado vira o link exato; sem telefone só avisa", async () => {
+    const s = await novaSessao();
+    await capturarAberturas(s);
+    await abrirTela(s, "/fornecedores", "Lia Fornecedora Fictícia");
+
+    await s.pagina
+      .getByRole("button", { name: "Abrir conversa no WhatsApp com Lia Fornecedora Fictícia" })
+      .click();
+    const d = s.pagina.getByRole("dialog", { name: "Enviar mensagem" });
+    await d.getByText("Fornecedor", { exact: true }).waitFor();
+    const texto = await d.getByLabel("Mensagem", { exact: true }).inputValue();
+    assert.match(texto, /^Olá, Lia! 💜\nAqui é a equipe da MARIELA Moda Feminina\./);
+    await d.getByRole("button", { name: "Abrir no WhatsApp" }).click();
+    await s.pagina.getByText("Conversa aberta no WhatsApp.").waitFor();
+    assert.deepEqual(await aberturas(s), [
+      `https://wa.me/5511987654321?text=${encodeURIComponent(texto)}`,
+    ]);
+
+    const semTelefone = s.pagina.getByRole("button", {
+      name: "Abrir conversa no WhatsApp com Malha Sem Telefone Fictícia",
+    });
+    assert.equal(
+      await semTelefone.getAttribute("title"),
+      "Telefone inválido para o WhatsApp: Sem telefone cadastrado.",
+    );
+    await semTelefone.click();
+    await s.pagina
+      .getByText("Não é possível abrir o WhatsApp de Malha Sem Telefone Fictícia")
+      .waitFor();
+    assert.equal(await dialogo(s.pagina).count(), 0, "o diálogo não abre");
+    assert.equal((await aberturas(s)).length, 1, "nenhuma conversa a mais");
+    assert.deepEqual(chamadasIntegracoes(s), []);
+    assert.deepEqual(escritas(s), []);
+    await s.encerrar();
+  });
+
+  test("vendedor: número já com DDI 55 não duplica o 55; celular sem o nono dígito é recusado com o motivo", async () => {
+    const s = await novaSessao();
+    await capturarAberturas(s);
+    await abrirTela(s, "/vendedores", "Nina Vendedora Fictícia");
+
+    await s.pagina
+      .getByRole("button", { name: "Abrir conversa no WhatsApp com Nina Vendedora Fictícia" })
+      .click();
+    const d = s.pagina.getByRole("dialog", { name: "Enviar mensagem" });
+    await d.getByText("Vendedor(a)", { exact: true }).waitFor();
+    const texto = await d.getByLabel("Mensagem", { exact: true }).inputValue();
+    assert.match(texto, /^Olá, Nina! 💜\nMensagem da administração da MARIELA\./);
+    await d.getByRole("button", { name: "Abrir no WhatsApp" }).click();
+    await esperarAte(async () => (await aberturas(s)).length === 1, "abertura do link");
+    assert.equal(new URL((await aberturas(s))[0]).pathname, "/5583988887777");
+
+    await s.pagina
+      .getByRole("button", { name: "Abrir conversa no WhatsApp com Olga Vendedora Fictícia" })
+      .click();
+    await s.pagina
+      .getByText(
+        "Não é possível abrir o WhatsApp de Olga Vendedora Fictícia: Parece um celular sem o nono dígito. Confira o número no cadastro.",
+      )
+      .waitFor();
+    assert.equal(await dialogo(s.pagina).count(), 0, "o diálogo não abre");
+    assert.equal((await aberturas(s)).length, 1, "nenhuma conversa a mais");
+    assert.deepEqual(chamadasIntegracoes(s), []);
     assert.deepEqual(escritas(s), []);
     await s.encerrar();
   });

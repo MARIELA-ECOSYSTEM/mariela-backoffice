@@ -1,6 +1,6 @@
 [package]
 name = "mariela-backoffice"
-version = "0.1.6"
+version = "0.1.7"
 description = "MARIELA Backoffice desktop shell"
 edition = "2021"
 rust-version = "1.77.2"
@@ -38,6 +38,10 @@ windows-sys = { version = "0.61.2", features = [
 # sem dependências (`test = []` no próprio tauri) e só de desenvolvimento: o binário de produção não muda.
 [dev-dependencies]
 tauri = { version = "2", features = ["test"] }
+# Fase 1 (v0.1.7) — o mesmo comparador de URL do `tauri-plugin-opener` (`glob::Pattern`, versão já travada no
+# Cargo.lock como dependência do plugin), para provar em `tests/opener_whatsapp.rs` que a permissão aceita os links
+# `wa.me` sem abrir nada. Só de desenvolvimento: o binário de produção não muda.
+glob = "0.3.4"
 
 [features]
 default = []
