@@ -69,7 +69,9 @@ export function seedVendas(
       dataVenda.setHours(9 + Math.floor(aleatorio() * 11), Math.floor(aleatorio() * 60), 0, 0);
 
       sequencia += 1;
-      const formaPagamento = FORMAS_PAGAMENTO[Math.floor(aleatorio() * FORMAS_PAGAMENTO.length)]!;
+      const sorteada = FORMAS_PAGAMENTO[Math.floor(aleatorio() * FORMAS_PAGAMENTO.length)]!;
+      // Fase 5.3 — venda com saldo a receber é sempre FIADO (o saldo implícito deixou de existir).
+      const formaPagamento = status === "em_pagamento" ? "FIADO" : sorteada;
       vendas.push({
         id: `vnd_${sequencia}`,
         numero: String(sequencia).padStart(6, "0"),

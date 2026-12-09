@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { CreditCard, Loader2, MessageSquareText, Palette, Ruler, Store, Tags } from "lucide-react";
+import { Loader2, MessageSquareText, Palette, Ruler, Store, Tags } from "lucide-react";
 import { Page } from "@/components/layout/page";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -27,12 +27,12 @@ export const Route = createFileRoute("/_backoffice/configuracoes")({
       { title: "Configurações — MARIELA Backoffice" },
       {
         name: "description",
-        content: "Dados da loja, categorias, tamanhos, cores e formas de pagamento.",
+        content: "Dados da loja, categorias, tamanhos, cores e mensagens de WhatsApp.",
       },
       { property: "og:title", content: "Configurações — MARIELA Backoffice" },
       {
         property: "og:description",
-        content: "Dados da loja, categorias, tamanhos, cores e formas de pagamento.",
+        content: "Dados da loja, categorias, tamanhos, cores e mensagens de WhatsApp.",
       },
     ],
   }),
@@ -124,7 +124,6 @@ function ConfiguracoesPage() {
     { valor: "categorias", label: "Categorias", icone: Tags },
     { valor: "tamanhos", label: "Tamanhos", icone: Ruler },
     { valor: "cores", label: "Cores", icone: Palette },
-    { valor: "pagamento", label: "Formas de pagamento", icone: CreditCard },
     { valor: "whatsapp", label: "Mensagens de WhatsApp", icone: MessageSquareText },
   ] as const;
 
@@ -281,16 +280,6 @@ function ConfiguracoesPage() {
               descricao="Cores usadas na criação de variantes."
               itens={configuracoes.cores}
               placeholder="Ex.: Vinho"
-            />
-          </TabsContent>
-
-          <TabsContent value="pagamento" className="mt-0 max-w-3xl">
-            <ListaConfiguravel
-              lista="formasPagamento"
-              titulo="Formas de pagamento"
-              descricao="Formas de pagamento aceitas pela loja."
-              itens={configuracoes.formasPagamento}
-              placeholder="Ex.: Pix"
             />
           </TabsContent>
 

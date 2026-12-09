@@ -46,6 +46,7 @@ import {
   type CarregamentoOperacao,
 } from "@/services/operacoes/registro-operacoes";
 import { formatarData, formatarDataHora, formatarMoeda, pluralizar } from "@/utils/format";
+import { rotuloForma } from "@/utils/forma-pagamento";
 import { gerarIdempotencyKey } from "@/utils/idempotencia";
 import {
   concluirOperacao,
@@ -298,7 +299,15 @@ function VendaDetalhePage() {
       if (parcela) {
         await baixar.mutateAsync({
           parcelaId: parcela.id,
-          payload: { formaPagamento: operacao.payload.forma, idempotencyKey: operacao.chave },
+          // Fase 5.3 — a forma escolhida (código) e, nos cartões, adquirente e parcelas; nunca a forma da venda.
+          payload: {
+            formaPagamento: operacao.payload.forma,
+            ...(operacao.payload.adquirenteId
+              ? { adquirenteId: operacao.payload.adquirenteId }
+              : {}),
+            ...(operacao.payload.parcelas ? { parcelas: operacao.payload.parcelas } : {}),
+            idempotencyKey: operacao.chave,
+          },
         });
       } else {
         await receber.mutateAsync({ ...operacao.payload, idempotencyKey: operacao.chave });
@@ -754,8 +763,12 @@ function VendaDetalhePage() {
                   <div>
                     <Rotulo>Pagamento</Rotulo>
                     <p className="text-sm">
-                      {venda.formaPagamento}
-                      {venda.totalParcelas > 1 ? ` · ${venda.totalParcelas}x` : ""}
+                      {/* Fase 5.3 — a forma principal (código → rótulo); o saldo fiado aparece à parte, nunca como pago. */}
+                      {rotuloForma(venda.formaPagamento)}
+                      {venda.formaPagamento !== "FIADO" && venda.parcelas.length > 0
+                        ? " + Fiado"
+                        : ""}
+                      {venda.parcelas.length > 1 ? ` · fiado em ${venda.parcelas.length}x` : ""}
                     </p>
                   </div>
                 </div>
@@ -882,7 +895,7 @@ function VendaDetalhePage() {
                           <p className="text-xs text-muted-foreground">
                             Vencimento {formatarData(parcela.vencimento)}
                             {parcela.pagoEm
-                              ? ` · baixada em ${formatarData(parcela.pagoEm)} (${parcela.formaPagamento})`
+                              ? ` · baixada em ${formatarData(parcela.pagoEm)} (${rotuloForma(parcela.formaPagamento)})`
                               : ""}
                           </p>
                         </div>
@@ -966,7 +979,12 @@ function VendaDetalhePage() {
                         className="flex items-center justify-between gap-3 rounded-lg bg-surface/70 px-3 py-2"
                       >
                         <div className="min-w-0">
-                          <p className="truncate text-sm">{pagamento.forma}</p>
+                          <p className="truncate text-sm">
+                            {rotuloForma(pagamento.forma)}
+                            {pagamento.tarifaAplicada
+                              ? ` · ${pagamento.tarifaAplicada.adquirenteNome}${pagamento.parcelas > 1 ? ` · ${pagamento.parcelas}x` : ""}`
+                              : ""}
+                          </p>
                           <p className="text-xs text-muted-foreground">
                             {formatarDataHora(pagamento.dataPagamento)}
                             {pagamento.observacao ? ` · ${pagamento.observacao}` : ""}
@@ -978,6 +996,23 @@ function VendaDetalhePage() {
                       </div>
                     ))
                   )}
+                  {/* Fase 5.3 — o saldo fiado é valor A RECEBER, nunca um pagamento recebido. */}
+                  {venda.status !== "cancelada" && venda.valorPendente > 0 ? (
+                    <div className="flex items-center justify-between gap-3 rounded-lg border border-dashed border-warning/50 px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm">Fiado — saldo a receber</p>
+                        <p className="text-xs text-muted-foreground">
+                          Ainda não recebido
+                          {venda.parcelas.length > 0
+                            ? ` · ${venda.parcelas.filter((parcela) => !parcela.pagoEm).length} de ${venda.parcelas.length} parcela(s) em aberto`
+                            : ""}
+                        </p>
+                      </div>
+                      <span className="text-sm tabular-nums text-warning">
+                        {formatarMoeda(venda.valorPendente)}
+                      </span>
+                    </div>
+                  ) : null}
                 </CardContent>
               </Card>
 

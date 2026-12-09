@@ -29,6 +29,7 @@ import {
 } from "@/hooks/use-caixas";
 import { mensagemDeErro } from "@/services/api/client";
 import { formatarData, formatarDataHora, formatarMoeda } from "@/utils/format";
+import { rotuloForma } from "@/utils/forma-pagamento";
 import {
   LABEL_STATUS_CAIXA,
   type EntradaCaixaPayload,
@@ -362,23 +363,26 @@ function CaixaDetalhePage() {
 
           <GrupoResumo titulo="Saldo">
             <ResumoItem rotulo="Valor de abertura" valor={caixa.resumo.valorAbertura} />
-            {typeof caixa.resumo.dinheiroEsperado === "number" ? (
-              <>
-                <ResumoItem
-                  rotulo="Dinheiro esperado na gaveta"
-                  valor={caixa.resumo.dinheiroEsperado}
-                  tom="destaque"
-                />
-                <ResumoItem rotulo="Saldo de todas as formas" valor={caixa.resumo.saldoEsperado} />
-              </>
-            ) : (
-              <ResumoItem
-                rotulo="Saldo esperado"
-                valor={caixa.resumo.saldoEsperado}
-                tom="destaque"
-              />
-            )}
+            <ResumoItem
+              rotulo="Dinheiro esperado na gaveta"
+              valor={caixa.resumo.dinheiroEsperado}
+              tom="destaque"
+            />
+            <ResumoItem rotulo="Saldo de todas as formas" valor={caixa.resumo.saldoEsperado} />
           </GrupoResumo>
+
+          {/* Fase 5.3 — o saldo de cada forma, como o backend agrupou (por código). Só DINHEIRO fica na gaveta. */}
+          {caixa.resumo.porFormaPagamento.length > 0 ? (
+            <GrupoResumo titulo="Por forma de pagamento">
+              {caixa.resumo.porFormaPagamento.map((item) => (
+                <ResumoItem
+                  key={item.forma}
+                  rotulo={item.dinheiroFisico ? `${item.rotulo} (gaveta)` : item.rotulo}
+                  valor={item.saldo}
+                />
+              ))}
+            </GrupoResumo>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -483,7 +487,9 @@ function CaixaDetalhePage() {
                       <td className="py-2.5 pl-4 text-right font-medium tabular-nums whitespace-nowrap text-warning">
                         {formatarMoeda(venda.valorPendente)}
                       </td>
-                      <td className="py-2.5 pl-4 text-muted-foreground">{venda.formaPagamento}</td>
+                      <td className="py-2.5 pl-4 text-muted-foreground">
+                        {rotuloForma(venda.formaPagamento)}
+                      </td>
                       <td className="py-2.5">
                         <Badge variant={VARIANTE_STATUS_VENDA[venda.status]}>
                           {LABEL_STATUS_VENDA[venda.status]}
@@ -535,7 +541,7 @@ function CaixaDetalhePage() {
                       + {formatarMoeda(recebimento.valor)}
                     </p>
                     <p className="text-xs text-muted-foreground">
-                      {recebimento.formaPagamento} · {recebimento.responsavelNome}
+                      {rotuloForma(recebimento.formaPagamento)} · {recebimento.responsavelNome}
                     </p>
                   </div>
                 </li>

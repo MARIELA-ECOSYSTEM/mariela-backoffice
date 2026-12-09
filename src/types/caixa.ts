@@ -1,3 +1,5 @@
+import type { FormaRecebimento } from "@/utils/forma-pagamento";
+
 /**
  * Contratos do módulo CAIXA do MARIELA BACKOFFICE.
  *
@@ -72,8 +74,11 @@ export const LABEL_ORIGEM_MOVIMENTACAO: Record<OrigemMovimentacao, string> = {
   cancelamento: "Cancelamento",
 };
 
-/** Forma de pagamento — as opções vivem em Configurações (`FORMAS_PAGAMENTO`). */
-export type FormaPagamento = string;
+/**
+ * Fase 5.3 — forma de uma movimentação de caixa: um dos quatro códigos recebíveis (`utils/forma-pagamento.ts`). FIADO
+ * nunca movimenta o caixa. O tipo de mesmo nome que vivia aqui (texto livre das Configurações) deixou de existir.
+ */
+export type FormaPagamentoCaixa = FormaRecebimento;
 
 /**
  * Movimentação financeira — registro imutável após criado. Etapa 18.6: sem
@@ -95,7 +100,7 @@ export interface MovimentacaoCaixa {
   /** Venda de origem, quando houver — habilita a navegação para /vendas/:id. */
   vendaId: string | null;
   vendaCodigo: string | null;
-  formaPagamento: FormaPagamento;
+  formaPagamento: FormaPagamentoCaixa;
   /** Sempre positivo; o sinal é determinado por `sentido`. */
   valor: number;
   sentido: "entrada" | "saida";
@@ -154,18 +159,20 @@ export interface ResumoCaixa {
   quantidadeVendas: number;
   quantidadeMovimentacoes: number;
   /**
-   * Fase 22.8.9.12 — dinheiro FÍSICO esperado na gaveta: abertura + movimentos em "Dinheiro". É a base do
-   * `valorEsperado`/`diferenca` do fechamento. Ausente num servidor anterior a esta fase (que ainda conferia o saldo
-   * de todas as formas) — ver `conferenciaDoFechamento`.
+   * Dinheiro FÍSICO esperado na gaveta, calculado pelo backend: abertura + movimentos em DINHEIRO. É a base do
+   * `valorEsperado`/`diferenca` do fechamento. PIX e cartões nunca entram (Fase 22.8.9.12; Fase 5.1).
    */
-  dinheiroEsperado?: number;
-  /** Fase 22.8.9.12 — totais informativos por forma de pagamento (não entram no dinheiro físico). */
-  porFormaPagamento?: ResumoFormaPagamentoCaixa[];
+  dinheiroEsperado: number;
+  /** Totais por forma de pagamento, agrupados pelo backend por código (informativos; só DINHEIRO é da gaveta). */
+  porFormaPagamento: ResumoFormaPagamentoCaixa[];
 }
 
 export interface ResumoFormaPagamentoCaixa {
-  forma: FormaPagamento;
-  /** `true` só para "Dinheiro": a única forma que movimenta a gaveta. */
+  /** Código da forma (Fase 5.1). */
+  forma: FormaPagamentoCaixa;
+  /** Rótulo devolvido pelo backend (ex.: "Cartão de crédito"). */
+  rotulo: string;
+  /** `true` só para DINHEIRO: a única forma que movimenta a gaveta. */
   dinheiroFisico: boolean;
   entradas: number;
   saidas: number;
@@ -204,7 +211,7 @@ export interface ItemRecebimentoLegado {
   parcelaTotal: number;
   vencimento: string;
   valor: number;
-  formaPagamento: FormaPagamento;
+  formaPagamento: string;
   responsavelNome: string;
 }
 
@@ -243,7 +250,8 @@ export interface AberturaCaixaPayload {
 export interface EntradaCaixaPayload {
   descricao: string;
   valor: number;
-  formaPagamento: FormaPagamento;
+  /** Fase 5.1 — um dos quatro códigos recebíveis; DINHEIRO é o padrão das telas. */
+  formaPagamento: FormaPagamentoCaixa;
   observacao?: string | undefined;
   /**
    * Uma por OPERAÇÃO (Fase 2, `utils/operacao-pendente.ts`), reusada em toda

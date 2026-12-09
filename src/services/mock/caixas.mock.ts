@@ -10,6 +10,7 @@ import {
   sincronizarResumosCaixas,
 } from "./caixas.lancamentos";
 import { ApiError } from "@/types/api";
+import { ehFormaRecebimento } from "@/utils/forma-pagamento";
 import type {
   AberturaCaixaPayload,
   Caixa,
@@ -142,8 +143,13 @@ function validarMovimento(payload: Partial<SaidaCaixaPayload>, exigirMotivo: boo
   const valor = Number(payload.valor ?? 0);
   if (!Number.isFinite(valor) || valor <= 0)
     erros.push({ field: "valor", message: "O valor deve ser maior que zero." });
-  if (!payload.formaPagamento?.trim())
-    erros.push({ field: "formaPagamento", message: "Informe a forma de pagamento." });
+  // Fase 5.1 — um dos quatro códigos recebíveis; FIADO nunca movimenta o caixa.
+  if (!ehFormaRecebimento(payload.formaPagamento))
+    erros.push({
+      field: "formaPagamento",
+      message:
+        "Forma de pagamento inválida. Use: DINHEIRO, PIX, CARTAO_DE_DEBITO, CARTAO_DE_CREDITO. FIADO não é aceito aqui.",
+    });
   if (exigirMotivo && !payload.motivo?.trim())
     erros.push({ field: "motivo", message: "Informe o motivo da saída." });
   if (erros.length) throw ApiError.validation("Dados inválidos.", erros);
@@ -206,6 +212,8 @@ export function registerCaixasMocks(): void {
       fechamento: null,
       resumo: {
         valorAbertura: arredondar(valorInicial),
+        dinheiroEsperado: arredondar(valorInicial),
+        porFormaPagamento: [],
         totalVendas: 0,
         recebimentos: 0,
         entradasManuais: 0,
@@ -234,7 +242,7 @@ export function registerCaixasMocks(): void {
       idempotencyKey,
       "injecao",
       Number(payload.valor),
-      payload.formaPagamento!.trim(),
+      payload.formaPagamento!,
     );
     if (replay) return { data: clonar(replay) };
 
@@ -247,7 +255,7 @@ export function registerCaixasMocks(): void {
       referencia: null,
       vendaId: null,
       vendaCodigo: null,
-      formaPagamento: payload.formaPagamento!.trim(),
+      formaPagamento: payload.formaPagamento!,
       valor: Number(payload.valor),
       sentido: "entrada",
       observacao: payload.observacao?.trim() ?? "",
@@ -278,7 +286,7 @@ export function registerCaixasMocks(): void {
       idempotencyKey,
       "sangria",
       valor,
-      payload.formaPagamento!.trim(),
+      payload.formaPagamento!,
     );
     if (replay) return { data: clonar(replay) };
 
@@ -291,7 +299,7 @@ export function registerCaixasMocks(): void {
       referencia: null,
       vendaId: null,
       vendaCodigo: null,
-      formaPagamento: payload.formaPagamento!.trim(),
+      formaPagamento: payload.formaPagamento!,
       valor,
       sentido: "saida",
       observacao: payload.observacao?.trim() ?? "",
@@ -319,7 +327,7 @@ export function registerCaixasMocks(): void {
       ]);
 
     // Fase 22.8.9.12 — como o backend: confere o dinheiro físico da gaveta, não o saldo de todas as formas.
-    const esperado = calcularResumoCaixa(caixa).dinheiroEsperado ?? 0;
+    const esperado = calcularResumoCaixa(caixa).dinheiroEsperado;
     const diferenca = arredondar(valorInformado - esperado);
     const observacao = payload.observacao?.trim() ?? "";
     if (Math.abs(diferenca) >= 0.005 && !observacao)

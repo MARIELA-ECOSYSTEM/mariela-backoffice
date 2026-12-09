@@ -15,6 +15,7 @@
  *   POST   /vendas/:id/cancelamento
  */
 import type { ModalidadeTarifa } from "./adquirente";
+import type { FormaPagamento, FormaRecebimento } from "@/utils/forma-pagamento";
 
 /**
  * EM_PAGAMENTO → estoque já baixado no PDV, valor pendente > 0.
@@ -63,7 +64,11 @@ export interface VendaResumo {
   valorDevolvido: number;
   temPromocao: boolean;
   temDesconto: boolean;
-  formaPagamento: string;
+  /**
+   * Fase 5.3 — forma PRINCIPAL da venda, sempre um código (`utils/forma-pagamento.ts`): a primeira forma recebida;
+   * FIADO só quando a venda é inteiramente fiada. Exibir com `rotuloForma`.
+   */
+  formaPagamento: FormaPagamento;
   totalParcelas: number;
   parcelasPagas: number;
   status: StatusVenda;
@@ -94,16 +99,6 @@ export interface ItemVenda {
   quantidadeDevolvida: number;
 }
 
-/** Modalidades de pagamento aceitas por um recebimento posterior no cartão. */
-export type ModalidadePagamento = "dinheiro" | "pix" | "debito" | "credito";
-
-export const MODALIDADES_PAGAMENTO: ModalidadePagamento[] = [
-  "dinheiro",
-  "pix",
-  "debito",
-  "credito",
-];
-
 /** Snapshot da tarifa de adquirente aplicada a um pagamento no débito/crédito — nunca recalculado depois. */
 export interface TarifaAplicada {
   adquirenteId: string;
@@ -116,18 +111,21 @@ export interface TarifaAplicada {
   valorLiquido: number;
 }
 
+/**
+ * Um pagamento RECEBIDO (na venda, num recebimento posterior ou numa baixa). Fase 5.3: `forma` é sempre um dos códigos
+ * recebíveis — o FIADO nunca vira pagamento: ele é o `valorPendente` e as `parcelas` da venda.
+ */
 export interface PagamentoVenda {
   id: string;
-  forma: string;
+  forma: FormaRecebimento;
   valor: number;
   dataPagamento: string;
   /** Nº de parcelas do meio de pagamento (1 = à vista). */
   parcelas: number;
   observacao?: string;
-  /** Presente apenas em recebimentos feitos no débito/crédito. */
-  modalidade?: ModalidadePagamento;
-  adquirenteId?: string;
-  /** Snapshot da tarifa — só existe quando `modalidade` é "debito"/"credito". */
+  /** Só nos cartões. */
+  adquirenteId?: string | null;
+  /** Snapshot da tarifa — só existe nos cartões. */
   tarifaAplicada?: TarifaAplicada;
   /** Chave enviada pelo cliente ao registrar o recebimento (dedupe). */
   idempotencyKey?: string;
@@ -142,7 +140,8 @@ export interface ParcelaVenda {
   vencimento: string;
   /** Data da baixa; nulo enquanto em aberto. */
   pagoEm: string | null;
-  formaPagamento: string | null;
+  /** Forma com que a parcela foi baixada (código recebível); `null` enquanto em aberto. */
+  formaPagamento: FormaRecebimento | null;
 }
 
 export type TipoEventoVenda =
@@ -255,8 +254,14 @@ export interface VendasEstatisticas {
   descontoConcedido: number;
 }
 
+/**
+ * `POST /vendas/:id/parcelas/:parcelaId/baixa` — espelha `BaixarParcelaDto` (Fase 5.1). A forma é OBRIGATÓRIA (nunca
+ * herdada da venda) e nunca FIADO; nos cartões, `adquirenteId` e `parcelas` (débito: 1). Não existe `modalidade`.
+ */
 export interface BaixaParcelaPayload {
-  formaPagamento: string;
+  formaPagamento: FormaRecebimento;
+  adquirenteId?: string;
+  parcelas?: number;
   /**
    * Uma por OPERAÇÃO (Fase 2, `utils/operacao-pendente.ts`), reusada em toda nova tentativa, para o backend deduplicar retries.
    * Obrigatória no backend real (`BaixarParcelaDto.idempotencyKey`, `@IsNotEmpty()`).
@@ -271,13 +276,13 @@ export interface BaixaParcelaPayload {
  * quanto parcial, e não exige que a venda tenha parcelas formais.
  */
 export interface RegistrarRecebimentoPayload {
-  forma: string;
+  /** Fase 5.1 — código recebível; nunca FIADO. Não existe `modalidade`: o backend a deriva da forma. */
+  forma: FormaRecebimento;
   valor: number;
-  /** Nº de parcelas do cartão de crédito (obrigatório no backend quando modalidade = "credito"). */
+  /** Só nos cartões: crédito = parcelas configuradas na adquirente; débito = 1. */
   parcelas?: number;
   observacao?: string;
-  modalidade?: ModalidadePagamento;
-  /** Obrigatório no backend quando modalidade = "debito" | "credito". */
+  /** Obrigatório nos cartões; proibido em DINHEIRO e PIX. */
   adquirenteId?: string;
   /**
    * Uma por OPERAÇÃO (Fase 2, `utils/operacao-pendente.ts`), reusada em toda nova tentativa, para o backend deduplicar retries.

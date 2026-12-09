@@ -1,3 +1,4 @@
+import { rotuloForma, type FormaPagamento, type FormaRecebimento } from "@/utils/forma-pagamento";
 import type { Produto } from "@/types/produto";
 import type {
   EventoVenda,
@@ -23,7 +24,7 @@ import { precoFinal } from "@/utils/produto";
 /** Campos financeiros neutros usados pelos seeds antes do detalhamento. */
 export function financeiroInicial(
   valorFinal: number,
-  formaPagamento: string,
+  formaPagamento: FormaPagamento,
 ): Pick<
   VendaResumo,
   | "caixaId"
@@ -40,7 +41,8 @@ export function financeiroInicial(
   | "totalParcelas"
   | "parcelasPagas"
 > {
-  const parcelado = formaPagamento === "Crediário" || formaPagamento === "Cartão de Crédito";
+  // Fase 5.3 — parcelas da venda só existem no FIADO (o parcelamento do cartão é do pagamento, não da venda).
+  const parcelado = formaPagamento === "FIADO";
   return {
     caixaId: null,
     caixaCodigo: null,
@@ -135,8 +137,10 @@ export function detalharVenda(venda: VendaResumo, catalogo: Produto[]): VendaDet
   const descontoVenda = raiz % 4 === 0 ? arredondar(subtotal * 0.05) : 0;
   const valorFinal = arredondar(subtotal - descontoVenda);
 
-  const parcelado =
-    venda.formaPagamento === "Crediário" || venda.formaPagamento === "Cartão de Crédito";
+  const parcelado = venda.formaPagamento === "FIADO";
+  // As baixas de uma venda fiada são recebidas em DINHEIRO (o FIADO nunca é um pagamento recebido).
+  const formaRecebida: FormaRecebimento =
+    venda.formaPagamento === "FIADO" ? "DINHEIRO" : venda.formaPagamento;
   const totalParcelas = parcelado ? 2 + (raiz % 3) : 1;
 
   const pagamentos: PagamentoVenda[] = [];
@@ -174,13 +178,13 @@ export function detalharVenda(venda: VendaResumo, catalogo: Produto[]): VendaDet
 
   parcelas.slice(0, pagas).forEach((parcela) => {
     parcela.pagoEm = parcela.numero === 1 ? venda.dataVenda : parcela.vencimento;
-    parcela.formaPagamento = venda.formaPagamento;
+    parcela.formaPagamento = formaRecebida;
     pagamentos.push({
       id: `${venda.id}_pag_${parcela.numero}`,
-      forma: venda.formaPagamento,
+      forma: formaRecebida,
       valor: parcela.valor,
       dataPagamento: parcela.pagoEm,
-      parcelas: totalParcelas,
+      parcelas: 1,
       ...(totalParcelas > 1 ? { observacao: `Parcela ${parcela.numero}/${totalParcelas}` } : {}),
     });
     historico.push({
@@ -189,8 +193,8 @@ export function detalharVenda(venda: VendaResumo, catalogo: Produto[]): VendaDet
       tipo: totalParcelas > 1 ? "baixa_parcela" : "pagamento",
       descricao:
         totalParcelas > 1
-          ? `Baixa da parcela ${parcela.numero}/${totalParcelas} em ${venda.formaPagamento}`
-          : `Pagamento recebido em ${venda.formaPagamento}`,
+          ? `Baixa da parcela ${parcela.numero}/${totalParcelas} em ${rotuloForma(formaRecebida)}`
+          : `Pagamento recebido em ${rotuloForma(formaRecebida)}`,
       autor: venda.vendedorNome,
     });
   });

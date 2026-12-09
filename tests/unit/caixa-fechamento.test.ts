@@ -1,20 +1,29 @@
 /**
- * Fase 22.8.9.12 — fechamento de caixa pelo DINHEIRO FÍSICO da gaveta. Executar com: `bun test tests/unit`.
+ * Fechamento de caixa pelo DINHEIRO FÍSICO da gaveta (Fase 22.8.9.12; códigos fechados da Fase 5.1/5.3). Executar com:
+ * `bun test tests/unit`.
  *
- * - `conferenciaDoFechamento` (prévia da tela): o contado é conferido contra `resumo.dinheiroEsperado`; PIX e cartões
- *   ficam só em `outrasFormas` e nunca viram falta. Com um servidor anterior (sem `dinheiroEsperado`), a prévia
- *   continua igual ao que esse servidor grava (saldo de todas as formas).
- * - `resumoDaGaveta` (Mock API): espelho do `gaveta.util.ts` do backend.
+ * - `conferenciaDoFechamento` (prévia da tela): o contado é conferido contra `resumo.dinheiroEsperado`, que o backend
+ *   calcula; PIX e cartões ficam só em `outrasFormas` (com o rótulo do backend) e nunca viram falta.
+ * - `resumoDaGaveta` (Mock API): espelho do `gaveta.util.ts` do backend — agrupa por CÓDIGO e só DINHEIRO é da gaveta.
  * Tudo sintético e em memória.
  */
 import { describe, expect, test } from "bun:test";
-import { conferenciaDoFechamento } from "@/utils/caixa";
+import { conferenciaDoFechamento, gavetaDoResumo } from "@/utils/caixa";
 import { resumoDaGaveta } from "@/services/mock/caixas.lancamentos";
 import type { MovimentacaoCaixa, ResumoCaixa } from "@/types/caixa";
+import type { FormaRecebimento } from "@/utils/forma-pagamento";
 
 type Mov = Pick<MovimentacaoCaixa, "formaPagamento" | "valor" | "sentido">;
-const entrada = (formaPagamento: string, valor: number): Mov => ({ formaPagamento, valor, sentido: "entrada" });
-const saida = (formaPagamento: string, valor: number): Mov => ({ formaPagamento, valor, sentido: "saida" });
+const entrada = (formaPagamento: FormaRecebimento, valor: number): Mov => ({
+  formaPagamento,
+  valor,
+  sentido: "entrada",
+});
+const saida = (formaPagamento: FormaRecebimento, valor: number): Mov => ({
+  formaPagamento,
+  valor,
+  sentido: "saida",
+});
 
 /** Resumo como o backend devolve, a partir dos movimentos (saldo = todas as formas). */
 function resumo(valorInicial: number, movimentos: Mov[]): ResumoCaixa {
@@ -36,80 +45,94 @@ function resumo(valorInicial: number, movimentos: Mov[]): ResumoCaixa {
   };
 }
 
-describe("resumoDaGaveta — só 'Dinheiro' movimenta a gaveta (espelho do backend)", () => {
+describe("resumoDaGaveta — só DINHEIRO movimenta a gaveta (espelho do backend)", () => {
   test("cenário 1 — dinheiro: 100 + 230 → 330", () => {
-    expect(resumoDaGaveta([entrada("Dinheiro", 230)], 100).dinheiroEsperado).toBe(330);
+    expect(resumoDaGaveta([entrada("DINHEIRO", 230)], 100).dinheiroEsperado).toBe(330);
   });
 
   test.each([
-    ["PIX", 134],
-    ["Crédito", 130],
-    ["Débito", 130],
-  ])("cenários 2 a 4 — %s não mexe na gaveta: 100 + %d → 100", (forma, valor) => {
+    ["PIX", "PIX", 134],
+    ["CARTAO_DE_CREDITO", "Cartão de crédito", 130],
+    ["CARTAO_DE_DEBITO", "Cartão de débito", 130],
+  ] as const)("cenários 2 a 4 — %s não mexe na gaveta: 100 + %d → 100", (forma, rotulo, valor) => {
     const r = resumoDaGaveta([entrada(forma, valor)], 100);
     expect(r.dinheiroEsperado).toBe(100);
-    expect(r.porFormaPagamento).toEqual([{ forma, dinheiroFisico: false, entradas: valor, saidas: 0, saldo: valor }]);
+    expect(r.porFormaPagamento).toEqual([
+      { forma, rotulo, dinheiroFisico: false, entradas: valor, saidas: 0, saldo: valor },
+    ]);
   });
 
-  test("cenário 5 — combinado (dados do CAIXA-0001): só a parte em dinheiro entra", () => {
+  test("cenário 5 — combinado (dados do CAIXA-0001): só a parte em dinheiro entra; agrupado por código, dinheiro primeiro", () => {
     const r = resumoDaGaveta(
       [
-        entrada("Dinheiro", 100),
+        entrada("DINHEIRO", 100),
         entrada("PIX", 134),
-        entrada("Dinheiro", 130),
-        entrada("Crédito", 130),
-        entrada("Débito", 130),
-        saida("Débito", 130),
+        entrada("DINHEIRO", 130),
+        entrada("CARTAO_DE_CREDITO", 130),
+        entrada("CARTAO_DE_DEBITO", 130),
+        saida("CARTAO_DE_DEBITO", 130),
       ],
       100,
     );
     expect(r.dinheiroEsperado).toBe(330);
-    expect(r.porFormaPagamento?.map((g) => [g.forma, g.saldo])).toEqual([
-      ["Dinheiro", 230],
-      ["Crédito", 130],
-      ["Débito", 0],
-      ["PIX", 134],
+    expect(r.porFormaPagamento.map((g) => [g.forma, g.rotulo, g.saldo])).toEqual([
+      ["DINHEIRO", "Dinheiro", 230],
+      ["CARTAO_DE_CREDITO", "Cartão de crédito", 130],
+      ["CARTAO_DE_DEBITO", "Cartão de débito", 0],
+      ["PIX", "PIX", 134],
     ]);
   });
 
   test("cenários 6 a 8 — cancelamento/sangria em dinheiro tiram da gaveta; suprimento põe; estorno eletrônico não mexe", () => {
     const r = resumoDaGaveta(
-      [entrada("Dinheiro", 200), entrada("PIX", 150), saida("PIX", 150), saida("Dinheiro", 80), saida("Dinheiro", 50), entrada("Dinheiro", 40)],
+      [
+        entrada("DINHEIRO", 200),
+        entrada("PIX", 150),
+        saida("PIX", 150),
+        saida("DINHEIRO", 80),
+        saida("DINHEIRO", 50),
+        entrada("DINHEIRO", 40),
+      ],
       100,
     );
     expect(r.dinheiroEsperado).toBe(210); // 100 + 200 − 80 − 50 + 40
-  });
-
-  test("cenário 10 — forma desconhecida nunca vira dinheiro; variações de escrita de 'Dinheiro' são reconhecidas", () => {
-    const r = resumoDaGaveta([entrada("Vale-presente", 60), entrada("Espécie", 15), entrada("  DINHEIRO ", 20)], 100);
-    expect(r.dinheiroEsperado).toBe(120);
-    expect(r.porFormaPagamento?.filter((g) => !g.dinheiroFisico).map((g) => g.forma)).toEqual(["Espécie", "Vale-presente"]);
   });
 });
 
 describe("conferenciaDoFechamento — prévia da tela de fechamento", () => {
   const caixa0001 = resumo(100, [
-    entrada("Dinheiro", 100),
+    entrada("DINHEIRO", 100),
     entrada("PIX", 134),
-    entrada("Dinheiro", 130),
-    entrada("Crédito", 130),
-    entrada("Débito", 130),
-    saida("Débito", 130),
+    entrada("DINHEIRO", 130),
+    entrada("CARTAO_DE_CREDITO", 130),
+    entrada("CARTAO_DE_DEBITO", 130),
+    saida("CARTAO_DE_DEBITO", 130),
   ]);
 
-  test("o defeito: gaveta certa (330) com PIX e cartão NÃO mostra falta", () => {
-    expect(caixa0001.saldoEsperado).toBe(594); // o valor antigo, que gerava "Falta de R$ 264,00"
+  test("gaveta certa (330) com PIX e cartão NÃO mostra falta; as outras formas aparecem com o rótulo", () => {
+    expect(caixa0001.saldoEsperado).toBe(594); // o saldo de todas as formas nunca é o esperado da gaveta
     const c = conferenciaDoFechamento(caixa0001, "330");
-    expect(c.regraDinheiroFisico).toBe(true);
     expect(c.esperado).toBe(330);
     expect(c.diferenca).toBe(0);
     expect(c.situacao).toBe("conferido");
     expect(c.exigeObservacao).toBe(false);
-    expect(c.outrasFormas.map((g) => [g.forma, g.saldo])).toEqual([
-      ["Crédito", 130],
-      ["Débito", 0],
+    expect(c.outrasFormas.map((g) => [g.rotulo, g.saldo])).toEqual([
+      ["Cartão de crédito", 130],
+      ["Cartão de débito", 0],
       ["PIX", 134],
     ]);
+  });
+
+  test("o esperado é SEMPRE o dinheiroEsperado do backend — nunca recalculado a partir das formas", () => {
+    const doServidor: ResumoCaixa = { ...caixa0001, dinheiroEsperado: 777 };
+    expect(conferenciaDoFechamento(doServidor, "777")).toMatchObject({
+      esperado: 777,
+      situacao: "conferido",
+    });
+    expect(gavetaDoResumo(doServidor)).toEqual({
+      valor: 777,
+      rotulo: "Dinheiro esperado na gaveta",
+    });
   });
 
   test("cenário 9 — diferença física REAL continua aparecendo e exigindo observação", () => {
@@ -123,24 +146,32 @@ describe("conferenciaDoFechamento — prévia da tela de fechamento", () => {
   });
 
   test("só PIX e cartões: conferido com o valor de abertura", () => {
-    const r = resumo(100, [entrada("PIX", 134), entrada("Crédito", 130), entrada("Débito", 130)]);
-    expect(conferenciaDoFechamento(r, "100")).toMatchObject({ esperado: 100, diferenca: 0, situacao: "conferido" });
+    const r = resumo(100, [
+      entrada("PIX", 134),
+      entrada("CARTAO_DE_CREDITO", 130),
+      entrada("CARTAO_DE_DEBITO", 130),
+    ]);
+    expect(conferenciaDoFechamento(r, "100")).toMatchObject({
+      esperado: 100,
+      diferenca: 0,
+      situacao: "conferido",
+    });
   });
 
   test("valor vazio ou inválido não gera diferença nem exige observação; negativo é aceito (caixa pode fechar negativo)", () => {
     for (const digitado of ["", "  ", "abc"]) {
-      expect(conferenciaDoFechamento(caixa0001, digitado)).toMatchObject({ informadoInvalido: true, diferenca: 0, exigeObservacao: false });
+      expect(conferenciaDoFechamento(caixa0001, digitado)).toMatchObject({
+        informadoInvalido: true,
+        diferenca: 0,
+        exigeObservacao: false,
+      });
     }
-    const negativo = conferenciaDoFechamento(resumo(0, [saida("Dinheiro", 50)]), "-50");
-    expect(negativo).toMatchObject({ informadoInvalido: false, esperado: -50, diferenca: 0, situacao: "conferido" });
-  });
-
-  test("contrato: servidor ANTERIOR (sem dinheiroEsperado) — a prévia segue o saldo de todas as formas, como o servidor grava", () => {
-    const { dinheiroEsperado: _d, porFormaPagamento: _p, ...antigo } = caixa0001;
-    const c = conferenciaDoFechamento(antigo, "330");
-    expect(c.regraDinheiroFisico).toBe(false);
-    expect(c.esperado).toBe(594);
-    expect(c.diferenca).toBe(-264);
-    expect(c.outrasFormas).toEqual([]);
+    const negativo = conferenciaDoFechamento(resumo(0, [saida("DINHEIRO", 50)]), "-50");
+    expect(negativo).toMatchObject({
+      informadoInvalido: false,
+      esperado: -50,
+      diferenca: 0,
+      situacao: "conferido",
+    });
   });
 });

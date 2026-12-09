@@ -1,6 +1,7 @@
 import { formatarCodigo } from "@/lib/codigos";
 import type { Caixa, MovimentacaoCaixa, ResumoCaixa } from "@/types/caixa";
 import type { VendaDetalhe, VendaResumo } from "@/types/venda";
+import { resumoDaGaveta } from "./caixas.gaveta";
 import type { Vendedor } from "@/types/vendedor";
 
 /**
@@ -48,6 +49,8 @@ function resumoVazio(valorAbertura: number): ResumoCaixa {
     saldoEsperado: valorAbertura,
     quantidadeVendas: 0,
     quantidadeMovimentacoes: 0,
+    dinheiroEsperado: valorAbertura,
+    porFormaPagamento: [],
   };
 }
 
@@ -105,6 +108,7 @@ export function resumoDeMovimentacoes(
       movimentacoes.filter((item) => item.tipo === "venda").map((item) => item.vendaId),
     ).size,
     quantidadeMovimentacoes: movimentacoes.length,
+    ...resumoDaGaveta(movimentacoes, valorAbertura),
   };
 }
 
@@ -230,7 +234,10 @@ export function seedCaixas(
           referencia: venda.codigo,
           vendaId: venda.id,
           vendaCodigo: venda.codigo,
-          formaPagamento: venda.formaPagamento,
+          formaPagamento:
+            venda.formaPagamento === "FIADO"
+              ? (detalhe.pagamentos[0]?.forma ?? "DINHEIRO")
+              : venda.formaPagamento,
           valor,
           sentido: "saida",
           observacao: cancelamento.motivo,
@@ -254,7 +261,7 @@ export function seedCaixas(
         referencia: null,
         vendaId: null,
         vendaCodigo: null,
-        formaPagamento: "Dinheiro",
+        formaPagamento: "DINHEIRO",
         valor: 100,
         sentido: "entrada",
         observacao: "Reforço de troco solicitado pela loja.",
@@ -273,7 +280,7 @@ export function seedCaixas(
         referencia: null,
         vendaId: null,
         vendaCodigo: null,
-        formaPagamento: "Dinheiro",
+        formaPagamento: "DINHEIRO",
         valor: 30 + posicao * 10,
         sentido: "saida",
         observacao: "",

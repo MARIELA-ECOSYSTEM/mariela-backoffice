@@ -20,29 +20,48 @@ import {
 } from "@/components/ui/select";
 import { CodigoBadge } from "@/components/common/codigo-badge";
 import { AvisoOperacaoPendente } from "@/components/common/aviso-operacao-pendente";
-import { useConfiguracoes } from "@/hooks/use-configuracoes";
+import { useAdquirentes } from "@/hooks/use-adquirentes";
 import { formatarMoeda } from "@/utils/format";
+import {
+  FORMAS_RECEBIMENTO,
+  adquirentesParaCartao,
+  camposDaForma,
+  ehFormaRecebimento,
+  exigeAdquirente,
+  pendenciaDaEscolha,
+  rotuloForma,
+  type EscolhaFormaRecebimento,
+  type FormaRecebimento,
+} from "@/utils/forma-pagamento";
 import type { OperacaoPendente } from "@/utils/operacao-pendente";
 import type { ParcelaVenda, VendaDetalhe } from "@/types/venda";
 
-const FORMAS_PADRAO = ["Dinheiro"];
-
 /** O que o operador confirma. A `idempotencyKey` da operação é anexada pela página. */
 export interface DadosRecebimento {
-  forma: string;
+  /** Código recebível (Fase 5.1) — nunca FIADO. */
+  forma: FormaRecebimento;
   valor: number;
   observacao?: string;
+  /** Só nos cartões. */
+  adquirenteId?: string;
+  /** Só nos cartões (débito: 1; crédito: as parcelas configuradas na adquirente). */
+  parcelas?: number;
 }
 
+/** Limite de listagem do backend (`GET /adquirentes`, `LIMITE_MAXIMO`). */
+const LIMITE_ADQUIRENTES = 100;
+
+const ESCOLHA_VAZIA: EscolhaFormaRecebimento = { forma: "", adquirenteId: "", parcelas: null };
+
 /**
- * Recebimento posterior (Etapa 18.29) — valor livre contra o saldo pendente,
- * sem exigir uma parcela formal.
+ * Recebimento posterior (Etapa 18.29) — valor livre contra o saldo pendente — e baixa de UMA parcela (`parcela`
+ * informada: o valor é o da parcela, quitada por inteiro).
  *
- * Fase 2:
- * - (P2-01) também é o diálogo da baixa de UMA parcela (`parcela` informada): o valor é o da parcela (o backend só
- *   quita parcela inteira) e a forma de pagamento precisa ser ESCOLHIDA — nunca herda a forma da venda (numa venda
- *   fiada, "A definir", que não entra no dinheiro da gaveta).
- * - A forma começa vazia nos dois modos: o recebimento só é confirmado com uma forma escolhida pelo operador.
+ * Fase 5.3 — formas de pagamento fechadas (Fase 5.1):
+ * - só as quatro formas recebíveis (DINHEIRO, PIX, CARTAO_DE_DEBITO, CARTAO_DE_CREDITO); FIADO nunca é oferecido aqui;
+ * - a forma é sempre escolhida pelo operador (nunca herdada da venda) e vai como código, sem `modalidade`;
+ * - só nos cartões: a adquirente (ativa, com tarifa para o cartão) e, no crédito, as parcelas configuradas nela;
+ * - se a API recusar, o diálogo continua aberto com tudo o que foi preenchido.
  * - (P1-02) com uma operação incerta, mostra só o aviso: reenviar a mesma operação (mesma chave) ou descartá-la.
  */
 export function RecebimentoDialog({
@@ -68,35 +87,63 @@ export function RecebimentoDialog({
   onTentarNovamente: () => void;
   onDescartarPendente: () => void;
 }) {
-  const { data: configuracoes } = useConfiguracoes();
-  const formas = configuracoes?.formasPagamento ?? FORMAS_PADRAO;
-
-  const [forma, setForma] = useState("");
+  const [escolha, setEscolha] = useState<EscolhaFormaRecebimento>(ESCOLHA_VAZIA);
   const [valor, setValor] = useState("");
   const [observacao, setObservacao] = useState("");
 
+  const cartao = ehFormaRecebimento(escolha.forma) && exigeAdquirente(escolha.forma);
+  const adquirentes = useAdquirentes(
+    { page: 1, limit: LIMITE_ADQUIRENTES },
+    { enabled: open && cartao },
+  );
+  const opcoesAdquirente =
+    cartao && ehFormaRecebimento(escolha.forma)
+      ? adquirentesParaCartao(adquirentes.data?.adquirentes ?? [], escolha.forma)
+      : [];
+  const adquirenteEscolhida = opcoesAdquirente.find((opcao) => opcao.id === escolha.adquirenteId);
+
   useEffect(() => {
     if (!open) return;
-    setForma("");
+    setEscolha(ESCOLHA_VAZIA);
     setValor(String(parcela ? parcela.valor : venda.valorPendente).replace(".", ","));
     setObservacao("");
   }, [open, parcela, venda.valorPendente]);
 
+  function escolherForma(forma: string) {
+    if (!ehFormaRecebimento(forma)) return;
+    // Trocar a forma descarta a adquirente/parcelas da anterior (débito e crédito usam tarifas diferentes).
+    setEscolha({ forma, adquirenteId: "", parcelas: null });
+  }
+
+  function escolherAdquirente(id: string) {
+    const opcao = opcoesAdquirente.find((item) => item.id === id);
+    // Uma única opção de parcelas (sempre no débito) já vem escolhida.
+    setEscolha((atual) => ({
+      ...atual,
+      adquirenteId: id,
+      parcelas: opcao?.parcelas.length === 1 ? opcao.parcelas[0]! : null,
+    }));
+  }
+
   const numero = parcela ? parcela.valor : Number(valor.replace(",", "."));
-  // Na baixa de parcela o valor é o da parcela; a regra de quitação é do backend (mesmo comportamento de antes).
+  // Na baixa de parcela o valor é o da parcela; a regra de quitação é do backend.
   const valorInvalido =
     !Number.isFinite(numero) || numero <= 0 || (!parcela && numero > venda.valorPendente + 0.005);
-  const invalido = !forma || !formas.includes(forma) || valorInvalido;
+  const pendenciaForma = pendenciaDaEscolha(escolha, opcoesAdquirente);
+  const invalido = pendenciaForma !== null || valorInvalido;
   const novoSaldo = Math.max(
     0,
     Number((venda.valorPendente - (Number.isFinite(numero) ? numero : 0)).toFixed(2)),
   );
 
   function confirmar() {
+    if (!ehFormaRecebimento(escolha.forma)) return;
+    const forma = escolha.forma;
     const observacaoLimpa = parcela ? "" : observacao.trim();
     onConfirmar({
       forma,
       valor: Number(numero.toFixed(2)),
+      ...camposDaForma({ ...escolha, forma }),
       ...(observacaoLimpa ? { observacao: observacaoLimpa } : {}),
     });
   }
@@ -120,9 +167,9 @@ export function RecebimentoDialog({
 
         {pendente ? (
           <AvisoOperacaoPendente
-            resumo={`Recebimento de ${formatarMoeda(pendente.payload.valor)} em ${
-              pendente.payload.forma
-            }${parcela ? ` (${rotuloParcela})` : ""}`}
+            resumo={`Recebimento de ${formatarMoeda(pendente.payload.valor)} em ${rotuloForma(
+              pendente.payload.forma,
+            )}${parcela ? ` (${rotuloParcela})` : ""}`}
             enviando={salvando}
             onTentarNovamente={onTentarNovamente}
             onDescartar={onDescartarPendente}
@@ -172,20 +219,77 @@ export function RecebimentoDialog({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="receb-forma">Forma de pagamento *</Label>
-                <Select value={forma} onValueChange={setForma}>
+                <Select value={escolha.forma} onValueChange={escolherForma}>
                   <SelectTrigger id="receb-forma">
                     <SelectValue placeholder="Selecione como foi pago" />
                   </SelectTrigger>
                   <SelectContent>
-                    {formas.map((item) => (
+                    {FORMAS_RECEBIMENTO.map((item) => (
                       <SelectItem key={item} value={item}>
-                        {item}
+                        {rotuloForma(item)}
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
             </div>
+
+            {cartao ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="receb-adquirente">Adquirente *</Label>
+                  <Select value={escolha.adquirenteId} onValueChange={escolherAdquirente}>
+                    <SelectTrigger id="receb-adquirente">
+                      <SelectValue
+                        placeholder={
+                          adquirentes.isPending ? "Carregando…" : "Selecione a adquirente"
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {opcoesAdquirente.map((opcao) => (
+                        <SelectItem key={opcao.id} value={opcao.id}>
+                          {opcao.nome}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {adquirentes.isError ? (
+                    <p className="text-xs text-destructive">
+                      Não foi possível carregar as adquirentes. Feche e abra de novo.
+                    </p>
+                  ) : !adquirentes.isPending && opcoesAdquirente.length === 0 ? (
+                    <p className="text-xs text-destructive">
+                      Nenhuma adquirente ativa tem tarifa para{" "}
+                      {rotuloForma(escolha.forma).toLowerCase()}. Configure em Adquirentes.
+                    </p>
+                  ) : null}
+                </div>
+                {escolha.forma === "CARTAO_DE_CREDITO" ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="receb-parcelas">Parcelas no cartão *</Label>
+                    <Select
+                      value={escolha.parcelas === null ? "" : String(escolha.parcelas)}
+                      onValueChange={(valorParcelas) =>
+                        setEscolha((atual) => ({ ...atual, parcelas: Number(valorParcelas) }))
+                      }
+                      disabled={!adquirenteEscolhida}
+                    >
+                      <SelectTrigger id="receb-parcelas">
+                        <SelectValue placeholder="Selecione" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {(adquirenteEscolhida?.parcelas ?? []).map((quantidade) => (
+                          <SelectItem key={quantidade} value={String(quantidade)}>
+                            {quantidade}x
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
 
             {parcela ? null : (
               <div className="space-y-2">
@@ -207,11 +311,15 @@ export function RecebimentoDialog({
             {pendente ? "Fechar" : "Voltar"}
           </Button>
           {pendente ? null : (
-            <Button disabled={invalido || salvando} onClick={confirmar}>
+            <Button
+              disabled={invalido || salvando}
+              onClick={confirmar}
+              title={pendenciaForma ?? undefined}
+            >
               {salvando
                 ? "Registrando…"
-                : forma
-                  ? `Confirmar recebimento em ${forma}`
+                : ehFormaRecebimento(escolha.forma)
+                  ? `Confirmar recebimento em ${rotuloForma(escolha.forma)}`
                   : "Confirmar recebimento"}
             </Button>
           )}

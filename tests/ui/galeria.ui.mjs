@@ -234,7 +234,6 @@ function criarBackend() {
           categorias: ["Vestidos", "Blusas"],
           tamanhos: ["P", "M"],
           cores: ["Preto"],
-          formasPagamento: [],
           atualizadoEm: "2026-11-19T10:00:00.000Z",
         },
       });

@@ -10,9 +10,12 @@
  *     reabrir o diálogo mantém o aviso; "Tentar novamente" reenvia com a MESMA chave (um registro); uma nova operação
  *     depois da confirmação usa chave NOVA; erro definitivo não deixa operação pendente.
  *   - P1-02 sangria de caixa e recebimento: mesma chave na nova tentativa, um registro.
- *   - P2-02 caixa: "Dinheiro esperado na gaveta" (não a soma de todas as formas) e "Dinheiro" como forma padrão.
+ *   - P2-02 caixa: "Dinheiro esperado na gaveta" (não a soma de todas as formas) e DINHEIRO como forma padrão.
  *   - P2-01 "Dar baixa": abre o diálogo de recebimento da parcela; nada é enviado sem escolher a forma de pagamento;
- *     a forma enviada é a escolhida, nunca "A definir".
+ *     a forma enviada é a escolhida, nunca a da venda.
+ *   - Fase 5.3 — formas fechadas: só os quatro códigos recebíveis (nunca FIADO) com os rótulos oficiais; cartão exige
+ *     adquirente (e parcelas no crédito) e o payload leva o código, sem `modalidade`; o 400 mostra o motivo da API e
+ *     mantém o diálogo preenchido; o saldo fiado aparece como valor a receber; o caixa mostra o resumo por forma.
  *
  * Isolamento — NENHUMA chamada real: o Vite sobe com `VITE_USE_MOCK_API=false` e `VITE_API_URL` num caminho FICTÍCIO
  * da mesma origem, atendido por um backend FALSO em memória (dados fictícios) que deduplica pela `idempotencyKey` como
@@ -35,6 +38,7 @@ const VARIANTE = "variante-ficticia-1";
 const TAMANHO = "tamanho-ficticio-m";
 const CAIXA = "caixa-ficticio-1";
 const VENDA = "venda-ficticia-fiado";
+const ADQUIRENTE = "adquirente-ficticia-1";
 
 const MSG_PENDENTE = "O servidor não confirmou a operação anterior";
 
@@ -108,14 +112,53 @@ function novoCaixa() {
   };
 }
 
-/** Resumo calculado como o backend: saldo = todas as formas; dinheiro = abertura + movimentos em Dinheiro. */
+const ROTULOS = {
+  DINHEIRO: "Dinheiro",
+  PIX: "PIX",
+  CARTAO_DE_DEBITO: "Cartão de débito",
+  CARTAO_DE_CREDITO: "Cartão de crédito",
+};
+const RECEBIVEIS = Object.keys(ROTULOS);
+
+/** Como o backend (Fase 5.1): a forma é um código recebível; cartão exige adquirente e parcelas. `null` = válido. */
+function motivoDaRecusa(forma, corpo) {
+  if (forma === "FIADO")
+    return "FIADO só é aceito na criação da venda, para o saldo que a cliente fica devendo.";
+  if (!RECEBIVEIS.includes(forma))
+    return "Forma de pagamento inválida. Use: DINHEIRO, PIX, CARTAO_DE_DEBITO, CARTAO_DE_CREDITO.";
+  if ("modalidade" in corpo) return "property modalidade should not exist";
+  const cartao = forma.startsWith("CARTAO_");
+  if (!cartao && corpo.adquirenteId)
+    return `Adquirente não deve ser informado para pagamento em ${ROTULOS[forma]}.`;
+  if (cartao && corpo.adquirenteId !== ADQUIRENTE)
+    return "Adquirente é obrigatório para pagamento no cartão.";
+  if (forma === "CARTAO_DE_CREDITO" && ![1, 3].includes(corpo.parcelas))
+    return `Crédito em ${corpo.parcelas}x não está configurado para esta adquirente.`;
+  return null;
+}
+
+/** Resumo calculado como o backend: saldo = todas as formas; dinheiro = abertura + movimentos em DINHEIRO. */
 function comResumo(caixa, movimentos) {
   const soma = (f) => movimentos.filter(f).reduce((t, m) => t + m.valor, 0);
   const entradas = soma((m) => m.sentido === "entrada");
   const saidas = soma((m) => m.sentido === "saida");
   const dinheiro =
-    soma((m) => m.sentido === "entrada" && m.formaPagamento === "Dinheiro") -
-    soma((m) => m.sentido === "saida" && m.formaPagamento === "Dinheiro");
+    soma((m) => m.sentido === "entrada" && m.formaPagamento === "DINHEIRO") -
+    soma((m) => m.sentido === "saida" && m.formaPagamento === "DINHEIRO");
+  const porFormaPagamento = RECEBIVEIS.filter((forma) =>
+    movimentos.some((m) => m.formaPagamento === forma),
+  ).map((forma) => {
+    const ent = soma((m) => m.sentido === "entrada" && m.formaPagamento === forma);
+    const sai = soma((m) => m.sentido === "saida" && m.formaPagamento === forma);
+    return {
+      forma,
+      rotulo: ROTULOS[forma],
+      dinheiroFisico: forma === "DINHEIRO",
+      entradas: ent,
+      saidas: sai,
+      saldo: ent - sai,
+    };
+  });
   return {
     ...caixa,
     movimentacoes: movimentos,
@@ -132,18 +175,18 @@ function comResumo(caixa, movimentos) {
       quantidadeVendas: 3,
       quantidadeMovimentacoes: movimentos.length,
       dinheiroEsperado: caixa.abertura.valorInicial + dinheiro,
-      porFormaPagamento: [],
+      porFormaPagamento,
     },
   };
 }
 
-/** Vendas já lançadas no caixa: Dinheiro 100 + PIX 134 + Crédito 130 + Débito 130 → dinheiro 200, saldo 594. */
+/** Vendas já lançadas no caixa: DINHEIRO 100 + PIX 134 + crédito 130 + débito 130 → dinheiro 200, saldo 594. */
 function movimentosIniciais() {
   return [
-    ["Dinheiro", 100],
+    ["DINHEIRO", 100],
     ["PIX", 134],
-    ["Crédito", 130],
-    ["Débito", 130],
+    ["CARTAO_DE_CREDITO", 130],
+    ["CARTAO_DE_DEBITO", 130],
   ].map(([formaPagamento, valor], i) => ({
     id: `mov-venda-${i}`,
     dataHora: AGORA,
@@ -184,7 +227,7 @@ function novaVenda() {
     valorDevolvido: 0,
     temPromocao: false,
     temDesconto: false,
-    formaPagamento: "A definir",
+    formaPagamento: "FIADO",
     totalParcelas: 3,
     parcelasPagas: 0,
     status: "em_pagamento",
@@ -271,6 +314,17 @@ function criarBackend() {
     return "gravado";
   }
 
+  /** 400 de validação no formato do backend real: mensagem genérica + motivo específico em `errors[]`. */
+  function recusar(route, tipo, corpo, campo, motivo) {
+    posts.push({ tipo, corpo, recusado: true });
+    return json(route, 400, {
+      statusCode: 400,
+      code: "VALIDATION_ERROR",
+      message: "Dados inválidos.",
+      errors: [{ field: campo, message: motivo }],
+    });
+  }
+
   async function operacao(route, tipo, corpo, aplicar, resposta) {
     posts.push({ tipo, corpo });
     const c = comportamentos.shift() ?? "normal";
@@ -329,11 +383,30 @@ function criarBackend() {
           categorias: ["Vestidos"],
           tamanhos: ["M"],
           cores: ["Azul"],
-          // "Dinheiro" de propósito fora da primeira posição.
-          formasPagamento: ["PIX", "Crédito", "Dinheiro", "Débito"],
           mensagensWhatsapp: [],
           atualizadoEm: AGORA,
         },
+      });
+    }
+    if (metodo === "GET" && caminho === "/adquirentes") {
+      return json(route, 200, {
+        data: [
+          {
+            id: ADQUIRENTE,
+            nome: "Adquirente Fictícia",
+            ativo: true,
+            observacao: null,
+            excluidoEm: null,
+            criadoEm: AGORA,
+            atualizadoEm: AGORA,
+            tabelaTarifas: [
+              { id: "t1", modalidade: "debito", parcelas: 1, percentual: 1.5 },
+              { id: "t2", modalidade: "credito", parcelas: 1, percentual: 3 },
+              { id: "t3", modalidade: "credito", parcelas: 3, percentual: 4.5 },
+            ],
+          },
+        ],
+        meta: { total: 1, page: 1, limit: 100, totalPages: 1 },
       });
     }
     if (metodo === "GET" && caminho === `/produtos/${PRODUTO}`)
@@ -390,6 +463,8 @@ function criarBackend() {
       return json(route, 200, { data: venda });
     if (metodo === "POST" && caminho === `/vendas/${VENDA}/recebimentos`) {
       const c = corpo();
+      const motivo = motivoDaRecusa(c.forma, c);
+      if (motivo) return recusar(route, "recebimento", c, "forma", motivo);
       return operacao(
         route,
         "recebimento",
@@ -411,6 +486,9 @@ function criarBackend() {
     const baixa = caminho.match(new RegExp(`^/vendas/${VENDA}/parcelas/([^/]+)/baixa$`));
     if (metodo === "POST" && baixa) {
       const c = corpo();
+      const motivo = motivoDaRecusa(c.formaPagamento, c);
+      if (motivo)
+        return recusar(route, "baixa", { ...c, parcelaId: baixa[1] }, "formaPagamento", motivo);
       return operacao(
         route,
         "baixa",
@@ -680,7 +758,7 @@ describe("caixa — dinheiro da gaveta e sangria idempotente", () => {
         s.backend.posts[1].corpo.idempotencyKey,
         s.backend.posts[0].corpo.idempotencyKey,
       );
-      assert.equal(s.backend.posts[0].corpo.formaPagamento, "Dinheiro");
+      assert.equal(s.backend.posts[0].corpo.formaPagamento, "DINHEIRO");
       assert.equal(s.backend.gravados.caixa, 1);
       // A gaveta agora mostra 200 − 30.
       await s.pagina
@@ -744,10 +822,11 @@ describe("recebimentos", () => {
       await d.getByRole("button", { name: "Confirmar recebimento em Dinheiro" }).click();
       await s.pagina.getByText("Parcela baixada.").waitFor();
       assert.equal(s.backend.posts.length, 1);
-      assert.equal(s.backend.posts[0].corpo.formaPagamento, "Dinheiro");
+      assert.equal(s.backend.posts[0].corpo.formaPagamento, "DINHEIRO");
+      assert.equal("modalidade" in s.backend.posts[0].corpo, false);
       assert.equal(s.backend.posts[0].corpo.parcelaId, "parcela-1");
       assert.ok(s.backend.posts[0].corpo.idempotencyKey);
-      assert.equal(s.backend.venda.parcelas[0].formaPagamento, "Dinheiro");
+      assert.equal(s.backend.venda.parcelas[0].formaPagamento, "DINHEIRO");
     } finally {
       await s.encerrar();
     }
@@ -769,6 +848,145 @@ describe("recebimentos", () => {
         s.backend.posts[0].corpo.idempotencyKey,
       );
       assert.equal(s.backend.gravados.baixa, 1);
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+// ─── Fase 5.3 — formas de pagamento fechadas ──────────────────────────────────────────────────────────────────────
+
+describe("Fase 5.3 — formas de pagamento fechadas", () => {
+  /** Rótulos das opções de um select do diálogo (fecha a lista depois). */
+  async function opcoesDo(s, id) {
+    await s.dialogo().locator(id).click();
+    const opcoes = await s.pagina.getByRole("option").allInnerTexts();
+    await s.pagina.keyboard.press("Escape");
+    return opcoes.map((texto) => texto.trim());
+  }
+
+  test("recebimento, baixa e caixa oferecem só as quatro formas recebíveis, com rótulo — nunca FIADO", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirVenda();
+      await s.pagina.getByRole("button", { name: "Receber pagamento" }).click();
+      const esperadas = ["Dinheiro", "PIX", "Cartão de débito", "Cartão de crédito"];
+      assert.deepEqual(await opcoesDo(s, "#receb-forma"), esperadas);
+      await s.dialogo().getByRole("button", { name: "Voltar" }).click();
+
+      await s.pagina.getByRole("button", { name: "Dar baixa" }).first().click();
+      assert.deepEqual(await opcoesDo(s, "#receb-forma"), esperadas);
+      await s.dialogo().getByRole("button", { name: "Voltar" }).click();
+
+      await s.abrirCaixa();
+      await s.pagina.getByRole("button", { name: "Entrada" }).click();
+      assert.deepEqual(await opcoesDo(s, "#mov-forma"), esperadas);
+      assert.equal(s.backend.posts.length, 0);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("cartão de crédito: exige adquirente e parcelas; o payload leva código, adquirente e parcelas, sem modalidade", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirVenda();
+      await s.pagina.getByRole("button", { name: "Receber pagamento" }).click();
+      const d = s.dialogo();
+      await d.locator("#receb-valor").fill("60");
+      await s.escolher("#receb-forma", "Cartão de crédito");
+      const confirmar = d.getByRole("button", {
+        name: "Confirmar recebimento em Cartão de crédito",
+      });
+      assert.equal(await confirmar.isDisabled(), true, "sem adquirente não envia");
+      await s.escolher("#receb-adquirente", "Adquirente Fictícia");
+      assert.equal(await confirmar.isDisabled(), true, "sem parcelas não envia");
+      await s.escolher("#receb-parcelas", "3x");
+      await confirmar.click();
+      await s.pagina.getByText("Recebimento registrado.").waitFor();
+      const corpo = s.backend.posts[0].corpo;
+      assert.equal(corpo.forma, "CARTAO_DE_CREDITO");
+      assert.equal(corpo.adquirenteId, ADQUIRENTE);
+      assert.equal(corpo.parcelas, 3);
+      assert.equal(corpo.valor, 60);
+      assert.equal("modalidade" in corpo, false);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("débito: só a adquirente (1 parcela automática); DINHEIRO e PIX não mostram adquirente nem a enviam", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirVenda();
+      await s.pagina.getByRole("button", { name: "Dar baixa" }).first().click();
+      const d = s.dialogo();
+      await s.escolher("#receb-forma", "PIX");
+      assert.equal(await d.locator("#receb-adquirente").count(), 0);
+      await s.escolher("#receb-forma", "Cartão de débito");
+      assert.equal(await d.locator("#receb-parcelas").count(), 0);
+      await s.escolher("#receb-adquirente", "Adquirente Fictícia");
+      await d.getByRole("button", { name: "Confirmar recebimento em Cartão de débito" }).click();
+      await s.pagina.getByText("Parcela baixada.").waitFor();
+      const corpo = s.backend.posts[0].corpo;
+      assert.deepEqual(
+        {
+          formaPagamento: corpo.formaPagamento,
+          adquirenteId: corpo.adquirenteId,
+          parcelas: corpo.parcelas,
+        },
+        { formaPagamento: "CARTAO_DE_DEBITO", adquirenteId: ADQUIRENTE, parcelas: 1 },
+      );
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("recusa da API (400): o motivo específico aparece e o diálogo continua aberto e preenchido", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirVenda();
+      await s.pagina.getByRole("button", { name: "Receber pagamento" }).click();
+      const d = s.dialogo();
+      await d.locator("#receb-valor").fill("40");
+      await s.escolher("#receb-forma", "Cartão de crédito");
+      await s.escolher("#receb-adquirente", "Adquirente Fictícia");
+      await s.escolher("#receb-parcelas", "1x");
+      s.backend.comportamentos.push("erro-400");
+      await d.getByRole("button", { name: "Confirmar recebimento em Cartão de crédito" }).click();
+      await s.pagina.getByText("Recusado (fictício).").waitFor();
+      assert.equal(await d.isVisible(), true);
+      assert.equal(await d.locator("#receb-valor").inputValue(), "40");
+      assert.equal((await d.locator("#receb-forma").innerText()).trim(), "Cartão de crédito");
+      assert.equal((await d.locator("#receb-parcelas").innerText()).trim(), "1x");
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("venda fiada: o saldo aparece como valor a receber, nunca como pagamento recebido", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirVenda();
+      const texto = await s.pagina.locator("main").innerText();
+      assert.match(texto, /Fiado — saldo a receber/);
+      assert.match(texto, /Ainda não recebido · 3 de 3 parcela\(s\) em aberto/);
+      assert.match(texto, /Nenhum pagamento registrado\./);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("caixa: resumo por forma com os rótulos do backend; só Dinheiro marcado como gaveta", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirCaixa();
+      const texto = await s.pagina.locator("main").innerText();
+      assert.match(texto, /Por forma de pagamento/);
+      assert.match(texto, /Dinheiro \(gaveta\)\s+R\$\s100,00/);
+      assert.match(texto, /PIX\s+R\$\s134,00/);
+      assert.match(texto, /Cartão de crédito\s+R\$\s130,00/);
+      assert.match(texto, /Cartão de débito\s+R\$\s130,00/);
     } finally {
       await s.encerrar();
     }

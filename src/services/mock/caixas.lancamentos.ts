@@ -1,11 +1,7 @@
-import type {
-  Caixa,
-  MovimentacaoCaixa,
-  ResumoCaixa,
-  ResumoFormaPagamentoCaixa,
-} from "@/types/caixa";
+import type { Caixa, MovimentacaoCaixa, ResumoCaixa } from "@/types/caixa";
 import type { ParcelaVenda, VendaDetalhe } from "@/types/venda";
 import { agora, db, gerarId } from "./db";
+import type { FormaRecebimento } from "@/utils/forma-pagamento";
 
 /**
  * Lançamentos financeiros do caixa.
@@ -25,50 +21,9 @@ export function movimentacoesDoCaixa(caixaId: string): MovimentacaoCaixa[] {
     .sort((a, b) => b.dataHora.localeCompare(a.dataHora));
 }
 
-/** Mesma normalização de forma de pagamento do backend (`normalizarFormaPagamento`). */
-function normalizarForma(forma: string): string {
-  return forma
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, " ");
-}
-
-/**
- * Fase 22.8.9.12 — espelho de `gaveta.util.ts` do backend: só "Dinheiro" movimenta a gaveta; PIX, cartões e
- * qualquer forma desconhecida ficam só no resumo informativo por forma.
- */
-export function resumoDaGaveta(
-  movimentacoes: Pick<MovimentacaoCaixa, "formaPagamento" | "valor" | "sentido">[],
-  valorInicial: number,
-): Pick<ResumoCaixa, "dinheiroEsperado" | "porFormaPagamento"> {
-  const grupos = new Map<string, ResumoFormaPagamentoCaixa>();
-  let dinheiro = valorInicial;
-  for (const item of movimentacoes) {
-    const chave = normalizarForma(item.formaPagamento);
-    const sinal = item.sentido === "entrada" ? 1 : -1;
-    if (chave === "dinheiro") dinheiro += sinal * item.valor;
-    const grupo = grupos.get(chave) ?? {
-      forma: item.formaPagamento.trim(),
-      dinheiroFisico: chave === "dinheiro",
-      entradas: 0,
-      saidas: 0,
-      saldo: 0,
-    };
-    if (sinal > 0) grupo.entradas = arredondar(grupo.entradas + item.valor);
-    else grupo.saidas = arredondar(grupo.saidas + item.valor);
-    grupo.saldo = arredondar(grupo.entradas - grupo.saidas);
-    grupos.set(chave, grupo);
-  }
-  return {
-    dinheiroEsperado: arredondar(dinheiro),
-    porFormaPagamento: [...grupos.values()].sort(
-      (a, b) =>
-        Number(b.dinheiroFisico) - Number(a.dinheiroFisico) || a.forma.localeCompare(b.forma, "pt-BR"),
-    ),
-  };
-}
+/** Fase 5.3 — o cálculo da gaveta vive em `caixas.gaveta.ts` (puro, usado também pelos seeds). */
+export { resumoDaGaveta } from "./caixas.gaveta";
+import { resumoDaGaveta } from "./caixas.gaveta";
 
 /** Resumo SEMPRE derivado das movimentações — nunca de um campo editável. */
 export function calcularResumoCaixa(caixa: Caixa): ResumoCaixa {
@@ -160,7 +115,7 @@ export function registrarMovimentacao(
 export function registrarRecebimentoParcela(
   venda: VendaDetalhe,
   parcela: ParcelaVenda,
-  formaPagamento: string,
+  formaPagamento: FormaRecebimento,
 ): void {
   registrarMovimentacao({
     dataHora: parcela.pagoEm ?? agora(),
@@ -187,7 +142,7 @@ export function registrarRecebimentoParcela(
 export function registrarRecebimentoPosterior(
   venda: VendaDetalhe,
   valor: number,
-  formaPagamento: string,
+  formaPagamento: FormaRecebimento,
   dataHora: string,
 ): void {
   registrarMovimentacao({
@@ -231,7 +186,12 @@ export function registrarDevolucao(
     referencia: venda.codigo,
     vendaId: venda.id,
     vendaCodigo: venda.codigo,
-    formaPagamento: venda.formaPagamento,
+    // Como o backend (Fase 5.1): o estorno sai na forma principal; numa venda inteiramente fiada, na forma do
+    // primeiro pagamento recebido — FIADO nunca movimenta o caixa.
+    formaPagamento:
+      venda.formaPagamento === "FIADO"
+        ? (venda.pagamentos[0]?.forma ?? "DINHEIRO")
+        : venda.formaPagamento,
     valor,
     sentido: "saida",
     observacao: motivo,

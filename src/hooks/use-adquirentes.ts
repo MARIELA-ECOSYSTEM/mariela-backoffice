@@ -26,10 +26,12 @@ function useInvalidar() {
   return () => queryClient.invalidateQueries({ queryKey: adquirentesKeys.todos });
 }
 
-export function useAdquirentes(filtros: AdquirentesFiltros) {
+/** `enabled` (Fase 5.3): o recebimento no cartão só busca as adquirentes quando um cartão é escolhido. */
+export function useAdquirentes(filtros: AdquirentesFiltros, opcoes: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: adquirentesKeys.lista(filtros),
     queryFn: () => adquirentesApi.listar(filtros),
+    enabled: opcoes.enabled ?? true,
   });
 }
 

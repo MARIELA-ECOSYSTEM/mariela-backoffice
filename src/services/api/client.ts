@@ -443,8 +443,16 @@ export const apiClient = {
   delete: <T>(path: string, options?: RequestOptions) => request<T>("DELETE", path, options),
 };
 
+/**
+ * Mensagem para o operador. Fase 5.3 — num 400 de validação o backend devolve uma mensagem genérica ("Dados inválidos.")
+ * e o motivo específico em `errors[]` (ex.: "Crédito em 4x não está configurado para esta adquirente."): esses
+ * motivos são mostrados no lugar da mensagem genérica, sem repetir.
+ */
 export function mensagemDeErro(error: unknown, fallback: string): string {
-  if (error instanceof ApiError) return error.message;
+  if (error instanceof ApiError) {
+    const motivos = [...new Set(error.errors.map((erro) => erro.message.trim()).filter(Boolean))];
+    return motivos.length > 0 ? motivos.join(" ") : error.message;
+  }
   if (error instanceof Error && error.message) return error.message;
   return fallback;
 }

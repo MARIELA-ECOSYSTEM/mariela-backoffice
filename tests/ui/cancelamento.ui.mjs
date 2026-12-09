@@ -171,13 +171,13 @@ function novaVenda(id, codigo) {
     valorDevolvido: 0,
     temPromocao: false,
     temDesconto: false,
-    formaPagamento: "Pix",
+    formaPagamento: "PIX",
     totalParcelas: 1,
     parcelasPagas: 1,
     status: "concluida",
     observacao: "",
     itens: [item("item-1", 3, 100), item("item-2", 1, 150)],
-    pagamentos: [{ id: "pag-1", forma: "Pix", valor: 450, dataPagamento: agora, parcelas: 1 }],
+    pagamentos: [{ id: "pag-1", forma: "PIX", valor: 450, dataPagamento: agora, parcelas: 1 }],
     parcelas: [],
     historico: [
       {

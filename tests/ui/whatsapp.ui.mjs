@@ -151,7 +151,6 @@ function criarBackend() {
     categorias: [],
     tamanhos: [],
     cores: [],
-    formasPagamento: [],
     mensagensWhatsapp: mensagensPadrao.map((m) => ({
       ...m,
       atualizadoEm: new Date().toISOString(),

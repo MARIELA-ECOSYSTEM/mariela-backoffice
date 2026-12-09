@@ -10,7 +10,8 @@ import {
   type SalvarMensagemPadraoWhatsapp,
 } from "@/types/configuracoes";
 
-const LISTAS: ListaConfiguravel[] = ["categorias", "tamanhos", "cores", "formasPagamento"];
+/** Fase 5.3 — formas de pagamento não são lista editável (códigos fixos): só categorias, tamanhos e cores. */
+const LISTAS: ListaConfiguravel[] = ["categorias", "tamanhos", "cores"];
 
 function validarLista(nome: string): ListaConfiguravel {
   if (!LISTAS.includes(nome as ListaConfiguravel)) throw ApiError.notFound("Lista não encontrada.");

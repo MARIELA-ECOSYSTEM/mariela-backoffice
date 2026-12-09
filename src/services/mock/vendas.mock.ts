@@ -16,11 +16,15 @@ import {
 } from "./caixas.lancamentos";
 import { ApiError } from "@/types/api";
 import {
-  MODALIDADES_PAGAMENTO,
+  ROTULO_FORMA,
+  ehFormaRecebimento,
+  exigeAdquirente,
+  type FormaRecebimento,
+} from "@/utils/forma-pagamento";
+import {
   type BaixaParcelaPayload,
   type CancelamentoPayload,
   type ItemDevolvido,
-  type ModalidadePagamento,
   type RegistrarRecebimentoPayload,
   type TarifaAplicada,
   type VendaDetalhe,
@@ -30,6 +34,101 @@ import {
 
 function arredondar(valor: number): number {
   return Number(valor.toFixed(2));
+}
+
+/**
+ * Fase 5.3 — espelho de `VendasService.validarPagamentoEstruturado` (backend, Fase 5.1): a forma é um código recebível
+ * (FIADO recusado); DINHEIRO/PIX sem adquirente e em 1 parcela; cartões com adquirente ativa e tarifa para a modalidade e
+ * as parcelas (débito: 1). Devolve o que o pagamento grava.
+ */
+function validarFormaRecebida(
+  dados: {
+    forma: unknown;
+    adquirenteId?: string | undefined;
+    parcelas?: number | undefined;
+    valor: number;
+  },
+  campoForma: string,
+): {
+  forma: FormaRecebimento;
+  parcelas: number;
+  adquirenteId?: string;
+  tarifaAplicada?: TarifaAplicada;
+} {
+  if (!ehFormaRecebimento(dados.forma)) {
+    const message =
+      dados.forma === "FIADO"
+        ? "FIADO só é aceito na criação da venda, para o saldo que a cliente fica devendo."
+        : "Forma de pagamento inválida. Use: DINHEIRO, PIX, CARTAO_DE_DEBITO, CARTAO_DE_CREDITO. FIADO não é aceito aqui.";
+    throw ApiError.validation("Dados inválidos.", [{ field: campoForma, message }]);
+  }
+  const forma = dados.forma;
+  if (!exigeAdquirente(forma)) {
+    if (dados.adquirenteId)
+      throw ApiError.validation("Dados inválidos.", [
+        {
+          field: "pagamentos",
+          message: `Adquirente não deve ser informado para pagamento em ${ROTULO_FORMA[forma]}.`,
+        },
+      ]);
+    if ((dados.parcelas ?? 1) !== 1)
+      throw ApiError.validation("Dados inválidos.", [
+        {
+          field: "pagamentos",
+          message: `Pagamento em ${ROTULO_FORMA[forma]} deve ser em 1 parcela.`,
+        },
+      ]);
+    return { forma, parcelas: 1 };
+  }
+  const modalidade = forma === "CARTAO_DE_DEBITO" ? "debito" : "credito";
+  if (!dados.adquirenteId)
+    throw ApiError.validation("Dados inválidos.", [
+      {
+        field: "pagamentos",
+        message: `Adquirente é obrigatório para pagamento no ${modalidade === "credito" ? "crédito" : "débito"}.`,
+      },
+    ]);
+  const parcelas = modalidade === "debito" ? (dados.parcelas ?? 1) : dados.parcelas;
+  if (modalidade === "debito" && parcelas !== 1)
+    throw ApiError.validation("Dados inválidos.", [
+      { field: "pagamentos", message: "Pagamento no débito deve ser em 1 parcela." },
+    ]);
+  if (parcelas === undefined)
+    throw ApiError.validation("Dados inválidos.", [
+      { field: "pagamentos", message: "Parcelamento no crédito deve ser informado." },
+    ]);
+  const adquirente = db.adquirentes.find((item) => item.id === dados.adquirenteId);
+  if (!adquirente) throw ApiError.notFound("Adquirente não encontrada.");
+  if (!adquirente.ativo)
+    throw ApiError.validation("Dados inválidos.", [
+      { field: "pagamentos", message: "A adquirente informada está inativa." },
+    ]);
+  const entradaTarifa = adquirente.tabelaTarifas.find(
+    (tarifa) => tarifa.modalidade === modalidade && tarifa.parcelas === parcelas,
+  );
+  if (!entradaTarifa) {
+    const rotulo = modalidade === "credito" ? `Crédito em ${parcelas}x` : "Pagamento no débito";
+    throw ApiError.validation("Dados inválidos.", [
+      { field: "pagamentos", message: `${rotulo} não está configurado para esta adquirente.` },
+    ]);
+  }
+  const valorBruto = arredondar(dados.valor);
+  const valorTarifa = arredondar((valorBruto * entradaTarifa.percentual) / 100);
+  return {
+    forma,
+    parcelas,
+    adquirenteId: adquirente.id,
+    tarifaAplicada: {
+      adquirenteId: adquirente.id,
+      adquirenteNome: adquirente.nome,
+      modalidade,
+      parcelas,
+      percentual: entradaTarifa.percentual,
+      valorBruto,
+      valorTarifa,
+      valorLiquido: arredondar(valorBruto - valorTarifa),
+    },
+  };
 }
 
 function encontrar(id: string): VendaDetalhe {
@@ -139,7 +238,17 @@ export function registerVendasMocks(): void {
         },
       ]);
 
-    const forma = (payload.formaPagamento ?? venda.formaPagamento).trim() || venda.formaPagamento;
+    // Fase 5.1 — forma obrigatória (código recebível), nunca herdada da venda.
+    const recebida = validarFormaRecebida(
+      {
+        forma: payload.formaPagamento,
+        adquirenteId: payload.adquirenteId,
+        parcelas: payload.parcelas,
+        valor: parcela.valor,
+      },
+      "formaPagamento",
+    );
+    const forma = recebida.forma;
 
     parcela.pagoEm = agora();
     parcela.formaPagamento = forma;
@@ -148,8 +257,10 @@ export function registerVendasMocks(): void {
       forma,
       valor: parcela.valor,
       dataPagamento: parcela.pagoEm,
-      parcelas: parcela.total,
+      parcelas: recebida.parcelas,
       observacao: `Parcela ${parcela.numero}/${parcela.total} (baixa no backoffice)`,
+      ...(recebida.adquirenteId ? { adquirenteId: recebida.adquirenteId } : {}),
+      ...(recebida.tarifaAplicada ? { tarifaAplicada: recebida.tarifaAplicada } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
     });
     venda.valorPago = arredondar(
@@ -162,7 +273,7 @@ export function registerVendasMocks(): void {
       id: gerarId("ev"),
       dataHora: parcela.pagoEm,
       tipo: "baixa_parcela",
-      descricao: `Baixa da parcela ${parcela.numero}/${parcela.total} em ${forma}`,
+      descricao: `Baixa da parcela ${parcela.numero}/${parcela.total} em ${ROTULO_FORMA[forma]}`,
       autor: "Backoffice",
     });
 
@@ -190,13 +301,8 @@ export function registerVendasMocks(): void {
       );
 
     const payload = (body ?? {}) as Partial<RegistrarRecebimentoPayload>;
-    const forma = (payload.forma ?? "").trim();
     const valor = Number(payload.valor);
 
-    if (!forma)
-      throw ApiError.validation("Dados inválidos.", [
-        { field: "forma", message: "Informe a forma de pagamento." },
-      ]);
     if (!Number.isFinite(valor) || valor <= 0)
       throw ApiError.validation("Dados inválidos.", [
         { field: "valor", message: "Informe um valor maior que zero." },
@@ -225,62 +331,15 @@ export function registerVendasMocks(): void {
       }
     }
 
-    const modalidade = payload.modalidade;
-    if (modalidade !== undefined && !MODALIDADES_PAGAMENTO.includes(modalidade))
-      throw ApiError.validation("Modalidade de pagamento inválida.");
-
-    let tarifaAplicada: TarifaAplicada | undefined;
-    let parcelasResolvidas = payload.parcelas;
-
-    if (modalidade === "dinheiro" || modalidade === "pix") {
-      if (payload.adquirenteId)
-        throw ApiError.validation(
-          "Adquirente não deve ser informado para pagamento em dinheiro/PIX.",
-        );
-    } else if (modalidade === "debito" || modalidade === "credito") {
-      if (!payload.adquirenteId)
-        throw ApiError.validation("Adquirente é obrigatório para pagamento no crédito/débito.");
-      if (modalidade === "debito" && payload.parcelas !== undefined && payload.parcelas !== 1)
-        throw ApiError.validation("Pagamento no débito deve ser em 1 parcela.");
-      if (modalidade === "credito") {
-        if (payload.parcelas === undefined)
-          throw ApiError.validation("Parcelamento no crédito deve ser informado.");
-        if (!Number.isInteger(payload.parcelas) || payload.parcelas < 1 || payload.parcelas > 24)
-          throw ApiError.validation("Parcelamento no crédito deve estar entre 1 e 24 parcelas.");
-      }
-      parcelasResolvidas = modalidade === "debito" ? 1 : payload.parcelas;
-
-      const adquirente = db.adquirentes.find((item) => item.id === payload.adquirenteId);
-      if (!adquirente) throw ApiError.notFound("Adquirente não encontrada.");
-      if (!adquirente.ativo)
-        throw ApiError.validation("Dados inválidos.", [
-          { field: "pagamentos", message: "A adquirente informada está inativa." },
-        ]);
-
-      const entradaTarifa = adquirente.tabelaTarifas.find(
-        (tarifa) => tarifa.modalidade === modalidade && tarifa.parcelas === parcelasResolvidas,
-      );
-      if (!entradaTarifa) {
-        const rotulo =
-          modalidade === "credito" ? `Crédito em ${parcelasResolvidas}x` : "Pagamento no débito";
-        throw ApiError.validation("Dados inválidos.", [
-          { field: "pagamentos", message: `${rotulo} não está configurado para esta adquirente.` },
-        ]);
-      }
-
-      const valorBruto = arredondar(valor);
-      const valorTarifa = arredondar((valorBruto * entradaTarifa.percentual) / 100);
-      tarifaAplicada = {
-        adquirenteId: adquirente.id,
-        adquirenteNome: adquirente.nome,
-        modalidade,
-        parcelas: parcelasResolvidas!,
-        percentual: entradaTarifa.percentual,
-        valorBruto,
-        valorTarifa,
-        valorLiquido: arredondar(valorBruto - valorTarifa),
-      };
-    }
+    const { forma, parcelas, adquirenteId, tarifaAplicada } = validarFormaRecebida(
+      {
+        forma: payload.forma,
+        adquirenteId: payload.adquirenteId,
+        parcelas: payload.parcelas,
+        valor,
+      },
+      "forma",
+    );
 
     const dataHora = agora();
     const observacao = payload.observacao?.trim() || undefined;
@@ -289,10 +348,9 @@ export function registerVendasMocks(): void {
       forma,
       valor: arredondar(valor),
       dataPagamento: dataHora,
-      parcelas: parcelasResolvidas ?? 1,
+      parcelas,
       ...(observacao ? { observacao } : {}),
-      ...(modalidade ? { modalidade: modalidade as ModalidadePagamento } : {}),
-      ...(payload.adquirenteId ? { adquirenteId: payload.adquirenteId } : {}),
+      ...(adquirenteId ? { adquirenteId } : {}),
       ...(tarifaAplicada ? { tarifaAplicada } : {}),
       ...(idempotencyKey ? { idempotencyKey } : {}),
     });
@@ -305,7 +363,7 @@ export function registerVendasMocks(): void {
       id: gerarId("ev"),
       dataHora,
       tipo: "pagamento",
-      descricao: `Recebimento posterior de ${arredondar(valor).toFixed(2)} em ${forma}`,
+      descricao: `Recebimento posterior de ${arredondar(valor).toFixed(2)} em ${ROTULO_FORMA[forma]}`,
       autor: "Backoffice",
     });
 

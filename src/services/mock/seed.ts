@@ -1,3 +1,4 @@
+import type { FormaPagamento } from "@/utils/forma-pagamento";
 import type { Produto } from "@/types/produto";
 import type { Variante } from "@/types/variante";
 import type { Configuracoes } from "@/types/configuracoes";
@@ -43,12 +44,13 @@ export const CORES = [
   "Estampado Floral",
 ];
 
-export const FORMAS_PAGAMENTO = [
-  "Dinheiro",
-  "Pix",
-  "Cartão de Débito",
-  "Cartão de Crédito",
-  "Crediário",
+/** Fase 5.3 — os cinco códigos fechados (mesma lista do backend); os seeds sorteiam entre eles. */
+export const FORMAS_PAGAMENTO: FormaPagamento[] = [
+  "DINHEIRO",
+  "PIX",
+  "CARTAO_DE_DEBITO",
+  "CARTAO_DE_CREDITO",
+  "FIADO",
 ];
 
 function iso(diasAtras: number): string {
@@ -541,7 +543,6 @@ export function seedConfiguracoes(): Configuracoes {
     categorias: [...CATEGORIAS],
     tamanhos: [...TAMANHOS],
     cores: [...CORES],
-    formasPagamento: [...FORMAS_PAGAMENTO],
     // Fase 22.8.9.10.7.3 — mesmo conjunto inicial do backend (`MENSAGENS_WHATSAPP_INICIAIS`).
     mensagensWhatsapp: [
       ["Saudação", "Olá! Aqui é da MARIELA. Como podemos ajudar você hoje?"],

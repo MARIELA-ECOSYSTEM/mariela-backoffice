@@ -8,6 +8,7 @@ import {
   type MovimentacaoCaixa,
 } from "@/types/caixa";
 import { formatarDataHora, formatarMoeda } from "@/utils/format";
+import { rotuloForma } from "@/utils/forma-pagamento";
 
 function Coluna({
   children,
@@ -89,7 +90,9 @@ export function MovimentacoesTabela({
                 <td className="py-2.5 text-muted-foreground">
                   {LABEL_ORIGEM_MOVIMENTACAO[movimentacao.origem]}
                 </td>
-                <td className="py-2.5 text-muted-foreground">{movimentacao.formaPagamento}</td>
+                <td className="py-2.5 text-muted-foreground">
+                  {rotuloForma(movimentacao.formaPagamento)}
+                </td>
                 <td
                   className={`relative py-2.5 text-right text-base font-semibold whitespace-nowrap tabular-nums ${
                     entrada ? "text-success" : "text-destructive"

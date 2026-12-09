@@ -165,7 +165,7 @@ const VENDA = {
   valorDevolvido: 0,
   temPromocao: false,
   temDesconto: false,
-  formaPagamento: "Pix",
+  formaPagamento: "PIX",
   totalParcelas: 1,
   parcelasPagas: 1,
   status: "concluida",

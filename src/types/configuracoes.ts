@@ -45,10 +45,10 @@ export interface Configuracoes {
   categorias: string[];
   tamanhos: string[];
   cores: string[];
-  formasPagamento: string[];
   /** Fase 22.8.9.10.7.3. Ausente numa resposta antiga = tratado como lista vazia. */
   mensagensWhatsapp?: MensagemPadraoWhatsapp[];
   atualizadoEm: string;
 }
 
-export type ListaConfiguravel = "categorias" | "tamanhos" | "cores" | "formasPagamento";
+/** Fase 5.3 — formas de pagamento não são mais lista editável (códigos fechados em `utils/forma-pagamento.ts`). */
+export type ListaConfiguravel = "categorias" | "tamanhos" | "cores";

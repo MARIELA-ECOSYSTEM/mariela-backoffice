@@ -57,19 +57,12 @@ export function FechamentoCaixaDialog({
   }, [open]);
 
   const conferencia = conferenciaDoFechamento(caixa.resumo, valorInformado);
-  const {
-    regraDinheiroFisico,
-    esperado,
-    informado,
-    informadoInvalido,
-    diferenca,
-    situacao,
-    exigeObservacao,
-  } = conferencia;
+  const { esperado, informado, informadoInvalido, diferenca, situacao, exigeObservacao } =
+    conferencia;
   const invalido = informadoInvalido || (exigeObservacao && observacao.trim().length < 3);
-  const sufixo = regraDinheiroFisico ? " em dinheiro" : "";
-  const rotuloEsperado = regraDinheiroFisico ? "Dinheiro esperado na gaveta" : "Saldo esperado";
-  const rotuloContado = regraDinheiroFisico ? "Dinheiro contado na gaveta" : "Valor contado no caixa";
+  const sufixo = " em dinheiro";
+  const rotuloEsperado = "Dinheiro esperado na gaveta";
+  const rotuloContado = "Dinheiro contado na gaveta";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -86,45 +79,41 @@ export function FechamentoCaixaDialog({
         </DialogHeader>
 
         <div className="space-y-4">
-          {regraDinheiroFisico ? (
-            <section
-              aria-label="Dinheiro na gaveta"
-              className="rounded-lg border border-border/70 px-4 py-3"
-            >
-              <p className="mb-2 text-sm font-medium text-foreground/80">Dinheiro na gaveta</p>
-              <dl className="space-y-1">
-                <Linha rotulo="Valor de abertura" valor={formatarMoeda(caixa.resumo.valorAbertura)} />
-                <Linha
-                  rotulo="Movimentos em dinheiro"
-                  valor={formatarMoeda(esperado - caixa.resumo.valorAbertura)}
-                />
-                <Linha rotulo={rotuloEsperado} valor={formatarMoeda(esperado)} forte />
-              </dl>
-            </section>
-          ) : null}
+          <section
+            aria-label="Dinheiro na gaveta"
+            className="rounded-lg border border-border/70 px-4 py-3"
+          >
+            <p className="mb-2 text-sm font-medium text-foreground/80">Dinheiro na gaveta</p>
+            <dl className="space-y-1">
+              <Linha rotulo="Valor de abertura" valor={formatarMoeda(caixa.resumo.valorAbertura)} />
+              <Linha
+                rotulo="Movimentos em dinheiro"
+                valor={formatarMoeda(esperado - caixa.resumo.valorAbertura)}
+              />
+              <Linha rotulo={rotuloEsperado} valor={formatarMoeda(esperado)} forte />
+            </dl>
+          </section>
 
-          {regraDinheiroFisico ? (
-            <section
-              aria-label="Outras formas de pagamento"
-              className="rounded-lg border border-border/70 px-4 py-3"
-            >
-              <p className="text-sm font-medium text-foreground/80">Outras formas de pagamento</p>
-              <p className="mb-2 text-xs text-muted-foreground">
-                Só para conferência: estes valores não ficam na gaveta e não entram na diferença.
+          <section
+            aria-label="Outras formas de pagamento"
+            className="rounded-lg border border-border/70 px-4 py-3"
+          >
+            <p className="text-sm font-medium text-foreground/80">Outras formas de pagamento</p>
+            <p className="mb-2 text-xs text-muted-foreground">
+              Só para conferência: estes valores não ficam na gaveta e não entram na diferença.
+            </p>
+            {conferencia.outrasFormas.length > 0 ? (
+              <dl className="space-y-1">
+                {conferencia.outrasFormas.map((item) => (
+                  <Linha key={item.forma} rotulo={item.rotulo} valor={formatarMoeda(item.saldo)} />
+                ))}
+              </dl>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Nenhum valor em outras formas neste caixa.
               </p>
-              {conferencia.outrasFormas.length > 0 ? (
-                <dl className="space-y-1">
-                  {conferencia.outrasFormas.map((item) => (
-                    <Linha key={item.forma} rotulo={item.forma} valor={formatarMoeda(item.saldo)} />
-                  ))}
-                </dl>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  Nenhum valor em outras formas neste caixa.
-                </p>
-              )}
-            </section>
-          ) : null}
+            )}
+          </section>
 
           <section
             aria-label="Resumo do sistema"
@@ -144,9 +133,8 @@ export function FechamentoCaixaDialog({
               <Linha rotulo="Devoluções" valor={formatarMoeda(caixa.resumo.devolucoes)} />
               <Linha rotulo="Total de saídas" valor={formatarMoeda(caixa.resumo.totalSaidas)} />
               <Linha
-                rotulo={regraDinheiroFisico ? "Saldo de todas as formas" : "Saldo esperado"}
+                rotulo="Saldo de todas as formas"
                 valor={formatarMoeda(caixa.resumo.saldoEsperado)}
-                forte={!regraDinheiroFisico}
               />
             </dl>
           </section>
@@ -181,9 +169,7 @@ export function FechamentoCaixaDialog({
                   <AlertTriangle aria-hidden className="size-4" />
                 )}
                 {situacao === "conferido"
-                  ? regraDinheiroFisico
-                    ? "Dinheiro conferido"
-                    : "Caixa conferido"
+                  ? "Dinheiro conferido"
                   : situacao === "sobra"
                     ? `Sobra de ${formatarMoeda(diferenca)}${sufixo}`
                     : `Falta de ${formatarMoeda(Math.abs(diferenca))}${sufixo}`}
@@ -215,17 +201,11 @@ export function FechamentoCaixaDialog({
             >
               <p className="mb-2 text-sm font-medium">Confirmar fechamento?</p>
               <dl className="space-y-1">
-                <Linha
-                  rotulo={regraDinheiroFisico ? rotuloEsperado : "Valor esperado"}
-                  valor={formatarMoeda(esperado)}
-                />
-                <Linha
-                  rotulo={regraDinheiroFisico ? "Dinheiro contado" : "Valor informado"}
-                  valor={formatarMoeda(informado)}
-                />
+                <Linha rotulo={rotuloEsperado} valor={formatarMoeda(esperado)} />
+                <Linha rotulo="Dinheiro contado" valor={formatarMoeda(informado)} />
                 <Linha
                   rotulo={
-                    regraDinheiroFisico && situacao !== "conferido"
+                    situacao !== "conferido"
                       ? `${LABEL_DIFERENCA[situacao]} (diferença física)`
                       : LABEL_DIFERENCA[situacao]
                   }

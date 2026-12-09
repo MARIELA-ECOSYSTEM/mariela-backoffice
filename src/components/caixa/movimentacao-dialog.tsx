@@ -19,9 +19,15 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AvisoOperacaoPendente } from "@/components/common/aviso-operacao-pendente";
-import { useConfiguracoes } from "@/hooks/use-configuracoes";
 import { formatarMoeda } from "@/utils/format";
-import { formaPadraoDaGaveta, gavetaDoResumo } from "@/utils/caixa";
+import { gavetaDoResumo } from "@/utils/caixa";
+import {
+  FORMA_PADRAO_CAIXA,
+  FORMAS_RECEBIMENTO,
+  ehFormaRecebimento,
+  rotuloForma,
+  type FormaRecebimento,
+} from "@/utils/forma-pagamento";
 import type { OperacaoPendente } from "@/utils/operacao-pendente";
 import {
   MOTIVOS_ENTRADA,
@@ -30,8 +36,6 @@ import {
   type ResumoCaixa,
   type SaidaCaixaPayload,
 } from "@/types/caixa";
-
-const FORMAS_PADRAO = ["Dinheiro"];
 
 /**
  * Entrada/saída manual. A saída exige motivo, descrição e forma de pagamento
@@ -42,7 +46,8 @@ const FORMAS_PADRAO = ["Dinheiro"];
  * ao operador, nunca como limite de validação.
  *
  * Fase 2 — (P2-02) a informação é o DINHEIRO esperado na gaveta (`gavetaDoResumo`), não o saldo de todas as formas, e
- * a forma de pagamento vem preenchida com "Dinheiro". (P1-02) O payload sai SEM `idempotencyKey`: a página anexa a
+ * a forma de pagamento vem preenchida com DINHEIRO. Fase 5.3 — as formas são os quatro códigos recebíveis fixos (nunca
+ * FIADO), sem depender das Configurações. (P1-02) O payload sai SEM `idempotencyKey`: a página anexa a
  * chave da operação; com uma operação incerta, o diálogo mostra só o aviso (reenviar a mesma ou descartar).
  */
 export function MovimentacaoCaixaDialog({
@@ -67,14 +72,12 @@ export function MovimentacaoCaixaDialog({
   onTentarNovamente: () => void;
   onDescartarPendente: () => void;
 }) {
-  const { data: configuracoes } = useConfiguracoes();
-  const formas = configuracoes?.formasPagamento ?? FORMAS_PADRAO;
   const sugestoes = tipo === "entrada" ? MOTIVOS_ENTRADA : MOTIVOS_SAIDA;
   const gaveta = gavetaDoResumo(resumo);
 
   const [descricao, setDescricao] = useState("");
   const [valor, setValor] = useState("");
-  const [formaPagamento, setFormaPagamento] = useState("");
+  const [formaPagamento, setFormaPagamento] = useState<FormaRecebimento>(FORMA_PADRAO_CAIXA);
   const [motivo, setMotivo] = useState<string>(sugestoes[0]!);
   const [observacao, setObservacao] = useState("");
   const [confirmando, setConfirmando] = useState(false);
@@ -83,15 +86,16 @@ export function MovimentacaoCaixaDialog({
     if (!open) return;
     setDescricao("");
     setValor("");
-    setFormaPagamento(formaPadraoDaGaveta(formas));
+    setFormaPagamento(FORMA_PADRAO_CAIXA);
     setMotivo(sugestoes[0]!);
     setObservacao("");
     setConfirmando(false);
-  }, [open, formas, sugestoes]);
+  }, [open, sugestoes]);
 
   const numero = Number(valor.replace(",", "."));
   const valorInvalido = !Number.isFinite(numero) || numero <= 0;
-  const invalido = descricao.trim().length < 3 || valorInvalido || !formaPagamento;
+  const invalido =
+    descricao.trim().length < 3 || valorInvalido || !ehFormaRecebimento(formaPagamento);
 
   function confirmar() {
     // `motivo` só existe no contrato real de saída (SaidaCaixaDto) — o backend
@@ -123,7 +127,7 @@ export function MovimentacaoCaixaDialog({
           <AvisoOperacaoPendente
             resumo={`${tipo === "entrada" ? "Entrada" : "Saída"} de ${formatarMoeda(
               pendente.payload.valor,
-            )} em ${pendente.payload.formaPagamento} — ${pendente.payload.descricao}`}
+            )} em ${rotuloForma(pendente.payload.formaPagamento)} — ${pendente.payload.descricao}`}
             enviando={salvando}
             onTentarNovamente={onTentarNovamente}
             onDescartar={onDescartarPendente}
@@ -150,7 +154,7 @@ export function MovimentacaoCaixaDialog({
               </div>
               <div className="flex justify-between gap-4">
                 <dt className="text-muted-foreground">Forma de pagamento</dt>
-                <dd>{formaPagamento}</dd>
+                <dd>{rotuloForma(formaPagamento)}</dd>
               </div>
               {tipo === "saida" ? (
                 <div className="flex justify-between gap-4">
@@ -185,14 +189,19 @@ export function MovimentacaoCaixaDialog({
               </div>
               <div className="space-y-2">
                 <Label htmlFor="mov-forma">Forma de pagamento *</Label>
-                <Select value={formaPagamento} onValueChange={setFormaPagamento}>
+                <Select
+                  value={formaPagamento}
+                  onValueChange={(valor) => {
+                    if (ehFormaRecebimento(valor)) setFormaPagamento(valor);
+                  }}
+                >
                   <SelectTrigger id="mov-forma">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {formas.map((forma) => (
+                    {FORMAS_RECEBIMENTO.map((forma) => (
                       <SelectItem key={forma} value={forma}>
-                        {forma}
+                        {rotuloForma(forma)}
                       </SelectItem>
                     ))}
                   </SelectContent>

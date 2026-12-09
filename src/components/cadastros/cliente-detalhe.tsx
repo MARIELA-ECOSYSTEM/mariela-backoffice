@@ -12,6 +12,7 @@ import { CodigoBadge } from "@/components/common/codigo-badge";
 import { BotaoWhatsapp } from "@/components/cadastros/botao-whatsapp";
 import { useVendasDoCliente } from "@/hooks/use-cadastros";
 import { formatarData, formatarMoeda } from "@/utils/format";
+import { rotuloForma } from "@/utils/forma-pagamento";
 import { formatarTelefone, idade, numeroWhatsapp, rotuloUltimaCompra } from "@/utils/cliente";
 import { LABEL_STATUS_VENDA } from "@/types/venda";
 import type { Cliente } from "@/types/cliente";
@@ -130,7 +131,7 @@ export function ClienteDetalhe({
                         </p>
                         <p className="truncate text-xs text-muted-foreground">
                           {formatarData(venda.dataVenda)} · {venda.totalItens} item(ns) ·{" "}
-                          {venda.formaPagamento}
+                          {rotuloForma(venda.formaPagamento)}
                         </p>
                       </div>
                       <div className="shrink-0 text-right">

@@ -8,7 +8,7 @@
  *   gravar + nova tentativa = UM registro.
  * - Mock API do estoque (espelho do backend): replay pela chave; chave reusada em outra movimentação → 409.
  * - Recebimento na Mock API: a mesma chave não registra dois recebimentos.
- * - Caixa: dinheiro da gaveta (`gavetaDoResumo`) e forma padrão "Dinheiro" (`formaPadraoDaGaveta`).
+ * - Caixa: dinheiro da gaveta (`gavetaDoResumo`) e forma padrão DINHEIRO (`FORMA_PADRAO_CAIXA`, Fase 5.3).
  * Tudo sintético e em memória; nenhuma rede.
  */
 import { beforeEach, describe, expect, test } from "bun:test";
@@ -21,7 +21,8 @@ import {
   limparOperacoesPendentes,
   operacaoPendente,
 } from "@/utils/operacao-pendente";
-import { formaPadraoDaGaveta, gavetaDoResumo } from "@/utils/caixa";
+import { gavetaDoResumo } from "@/utils/caixa";
+import { FORMA_PADRAO_CAIXA } from "@/utils/forma-pagamento";
 import { handleMockRequest } from "@/services/mock/mock-transport";
 import { db } from "@/services/mock/db";
 import type { ResumoCaixa } from "@/types/caixa";
@@ -283,7 +284,7 @@ describe("Mock API — recebimento repetido com a mesma chave", () => {
         method: "POST",
         path: `/vendas/${alvo.id}/recebimentos`,
         params: {},
-        body: { forma: "Dinheiro", valor: 1, idempotencyKey: chave },
+        body: { forma: "DINHEIRO", valor: 1, idempotencyKey: chave },
         token: "t",
       });
     const primeira = await receber("receb-1");
@@ -311,18 +312,7 @@ describe("caixa — dinheiro da gaveta e forma padrão", () => {
     expect(gavetaDoResumo({ ...resumoBase, dinheiroEsperado: -30 }).valor).toBe(-30);
   });
 
-  test("servidor anterior (sem `dinheiroEsperado`): saldo com o rótulo antigo", () => {
-    expect(gavetaDoResumo(resumoBase)).toEqual({ valor: 594, rotulo: "Saldo esperado" });
-  });
-
-  test("forma padrão da movimentação física é Dinheiro, em qualquer posição e grafia", () => {
-    expect(formaPadraoDaGaveta(["PIX", "Crédito", "Dinheiro", "Débito"])).toBe("Dinheiro");
-    expect(formaPadraoDaGaveta(["PIX", " DINHEIRO "])).toBe(" DINHEIRO ");
-    expect(formaPadraoDaGaveta(["Crédito", "dinhêiro"])).toBe("dinhêiro");
-  });
-
-  test("sem Dinheiro cadastrado, cai na primeira forma; lista vazia → Dinheiro", () => {
-    expect(formaPadraoDaGaveta(["PIX", "Crédito"])).toBe("PIX");
-    expect(formaPadraoDaGaveta([])).toBe("Dinheiro");
+  test("Fase 5.3 — a forma padrão das movimentações de caixa é o código DINHEIRO (lista fixa, sem Configurações)", () => {
+    expect(FORMA_PADRAO_CAIXA).toBe("DINHEIRO");
   });
 });

@@ -1,3 +1,4 @@
+import { FORMAS_PAGAMENTO, rotuloForma } from "@/utils/forma-pagamento";
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { BadgeDollarSign, Ban, Clock3, Receipt, TicketPercent } from "lucide-react";
@@ -65,10 +66,6 @@ function VendasPage() {
   const [ordem, setOrdem] = useState<OrdenacaoVenda>("data-desc");
   const [pagina, setPagina] = useState(1);
 
-  const formasPagamento = useMemo(
-    () => Array.from(new Set((vendas ?? []).map((venda) => venda.formaPagamento))).sort(),
-    [vendas],
-  );
   const caixas = useMemo(
     () =>
       Array.from(
@@ -119,7 +116,8 @@ function VendasPage() {
       {
         id: "pagamento",
         label: "Forma de pagamento",
-        opcoes: opcoesDeValores(formasPagamento),
+        // Fase 5.3 — a lista FIXA de códigos (rótulo para exibir; o filtro compara o código).
+        opcoes: FORMAS_PAGAMENTO.map((forma) => ({ valor: forma, label: rotuloForma(forma) })),
         corresponde: (venda, valor) => venda.formaPagamento === valor,
       },
       {
@@ -168,7 +166,7 @@ function VendasPage() {
                 : venda.valorDevolvido > 0,
       },
     ],
-    [vendedores, clientes, formasPagamento, caixas],
+    [vendedores, clientes, caixas],
   );
 
   const buscados = useMemo(() => {
@@ -180,7 +178,7 @@ function VendasPage() {
         venda.numero.includes(termo) ||
         venda.clienteNome.toLowerCase().includes(termo) ||
         venda.vendedorNome.toLowerCase().includes(termo) ||
-        venda.formaPagamento.toLowerCase().includes(termo),
+        rotuloForma(venda.formaPagamento).toLowerCase().includes(termo),
     );
   }, [vendas, busca]);
 
