@@ -53,6 +53,21 @@ async function esperarAte(condicao, descricao, timeout = 10_000) {
   throw new Error(`Tempo esgotado esperando: ${descricao}`);
 }
 
+/** Correção D2 — aplica um valor a uma parcela fictícia (recebido, saldo, situação e trilha), como o backend real. */
+function aplicarNaParcelaFalsa(parcela, valor, pagamentoId, forma, origem) {
+  parcela.valorRecebido = Math.round((parcela.valorRecebido + valor) * 100) / 100;
+  parcela.saldo = Math.round((parcela.valor - parcela.valorRecebido) * 100) / 100;
+  parcela.recebimentos.push({ pagamentoId, valor, data: AGORA, forma, origem });
+  if (parcela.saldo <= 0) {
+    parcela.saldo = 0;
+    parcela.pagoEm = AGORA;
+    parcela.formaPagamento = forma;
+    parcela.situacao = "quitada";
+  } else {
+    parcela.situacao = "parcial";
+  }
+}
+
 // ─── Dados fictícios ───────────────────────────────────────────────────────────────────────────────────────────────
 
 const AGORA = "2026-11-20T14:00:00.000Z";
@@ -262,6 +277,11 @@ function novaVenda() {
       vencimento: "2026-12-20",
       pagoEm: null,
       formaPagamento: null,
+      // Correção D2 — contrato da parcela: recebido, saldo, situação e trilha.
+      valorRecebido: 0,
+      saldo: 100,
+      situacao: "aberta",
+      recebimentos: [],
     })),
     historico: [
       { dataHora: AGORA, tipo: "criacao", descricao: "Venda fiada (fictícia)", autor: "Teste" },
@@ -470,8 +490,9 @@ function criarBackend() {
         "recebimento",
         c,
         () => {
+          const pagamentoId = `pag-${venda.pagamentos.length}`;
           venda.pagamentos.push({
-            id: `pag-${venda.pagamentos.length}`,
+            id: pagamentoId,
             forma: c.forma,
             valor: c.valor,
             dataPagamento: AGORA,
@@ -479,6 +500,14 @@ function criarBackend() {
           });
           venda.valorPago += c.valor;
           venda.valorPendente -= c.valor;
+          // Correção D2 — distribuído entre as parcelas com saldo, como no backend real.
+          let restante = Math.round(c.valor * 100);
+          for (const parcela of venda.parcelas) {
+            if (restante <= 0 || parcela.saldo <= 0) continue;
+            const parte = Math.min(restante, Math.round(parcela.saldo * 100));
+            aplicarNaParcelaFalsa(parcela, parte / 100, pagamentoId, c.forma, "recebimento");
+            restante -= parte;
+          }
         },
         () => venda,
       );
@@ -495,17 +524,19 @@ function criarBackend() {
         { ...c, parcelaId: baixa[1] },
         () => {
           const parcela = venda.parcelas.find((p) => p.id === baixa[1]);
-          parcela.pagoEm = AGORA;
-          parcela.formaPagamento = c.formaPagamento;
+          // Correção D2 — a baixa cobra o SALDO da parcela.
+          const valor = parcela.saldo;
+          const pagamentoId = `pag-${venda.pagamentos.length}`;
+          aplicarNaParcelaFalsa(parcela, valor, pagamentoId, c.formaPagamento, "baixa");
           venda.pagamentos.push({
-            id: `pag-${venda.pagamentos.length}`,
+            id: pagamentoId,
             forma: c.formaPagamento,
-            valor: parcela.valor,
+            valor,
             dataPagamento: AGORA,
             parcelas: 1,
           });
-          venda.valorPago += parcela.valor;
-          venda.valorPendente -= parcela.valor;
+          venda.valorPago += valor;
+          venda.valorPendente -= valor;
         },
         () => venda,
       );
@@ -959,6 +990,64 @@ describe("Fase 5.3 — formas de pagamento fechadas", () => {
       assert.equal(await d.locator("#receb-valor").inputValue(), "40");
       assert.equal((await d.locator("#receb-forma").innerText()).trim(), "Cartão de crédito");
       assert.equal((await d.locator("#receb-parcelas").innerText()).trim(), "1x");
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("Correção D2: recebimento de 150 em 3 × 100 — parcela 1 quitada, 2 parcial (saldo 50); a baixa da 2 oferece e envia só os 50", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirVenda();
+      await s.pagina.getByRole("button", { name: "Receber pagamento" }).click();
+      const d = s.dialogo();
+      await d.locator("#receb-valor").fill("150");
+      await s.escolher("#receb-forma", "Dinheiro");
+      await d.getByRole("button", { name: "Confirmar recebimento em Dinheiro" }).click();
+      await s.pagina.getByText("Recebimento registrado.").waitFor();
+      await s.pagina.locator('[data-parcela="2"][data-situacao="parcial"]').waitFor();
+
+      const situacoes = await s.pagina
+        .locator("[data-parcela]")
+        .evaluateAll((els) => els.map((e) => e.getAttribute("data-situacao")));
+      assert.deepEqual(situacoes, ["quitada", "parcial", "aberta"]);
+      const linha2 = (await s.pagina.locator('[data-parcela="2"]').innerText()).replace(
+        /\s+/g,
+        " ",
+      );
+      assert.match(linha2, /recebido R\$\s50,00 · saldo R\$\s50,00/);
+      assert.match(linha2, /Parcialmente paga/i);
+      assert.equal(
+        await s.pagina
+          .locator('[data-parcela="1"]')
+          .getByRole("button", { name: "Dar baixa" })
+          .count(),
+        0,
+      );
+
+      await s.pagina
+        .locator('[data-parcela="2"]')
+        .getByRole("button", { name: "Dar baixa" })
+        .click();
+      await d.getByText("Receber parcela 2/3").waitFor();
+      assert.equal(await d.locator("#receb-valor").inputValue(), "50");
+      assert.equal(await d.locator("#receb-valor").getAttribute("readonly"), "");
+      const parcela = (await d.locator('dl[aria-label="Parcela"]').innerText()).replace(
+        /\s+/g,
+        " ",
+      );
+      assert.match(
+        parcela,
+        /Valor original da parcela R\$\s100,00 Já recebido R\$\s50,00 Saldo da parcela R\$\s50,00/,
+      );
+      await s.escolher("#receb-forma", "PIX");
+      await d.getByRole("button", { name: "Confirmar recebimento em PIX" }).click();
+      await s.pagina.getByText("Parcela baixada.").waitFor();
+      const corpo = s.backend.posts.at(-1).corpo;
+      assert.equal(corpo.formaPagamento, "PIX");
+      assert.equal(corpo.valor, 50);
+      await s.pagina.locator('[data-parcela="2"][data-situacao="quitada"]').waitFor();
+      assert.equal(await s.pagina.locator('[data-parcela="3"][data-situacao="aberta"]').count(), 1);
     } finally {
       await s.encerrar();
     }

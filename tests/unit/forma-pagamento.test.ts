@@ -259,7 +259,7 @@ describe("Mock API — recebimento e baixa (espelho do backend)", () => {
 
   test("baixa: sem forma é recusada (nunca herda a forma da venda); FIADO recusado; com código grava a forma da baixa", async () => {
     const venda = await vendaFiadaEmAberto();
-    const parcela = venda.parcelas.find((p) => !p.pagoEm && p.valor <= venda.valorPendente);
+    const parcela = venda.parcelas.find((p) => p.saldo > 0 && p.saldo <= venda.valorPendente);
     if (!parcela) throw new Error("seed sem parcela em aberto");
     const baixar = (corpo: Record<string, unknown>) =>
       pedir<VendaDetalhe>("POST", `/vendas/${venda.id}/parcelas/${parcela.id}/baixa`, {
@@ -279,7 +279,67 @@ describe("Mock API — recebimento e baixa (espelho do backend)", () => {
     const atualizada = baixada.data.parcelas.find((p) => p.id === parcela.id);
     expect(atualizada?.formaPagamento).toBe("PIX");
     expect(baixada.data.pagamentos.at(-1)?.forma).toBe("PIX");
-    expect(baixada.data.valorPendente).toBeCloseTo(venda.valorPendente - parcela.valor, 2);
+    // Correção D2 — a baixa cobra o SALDO da parcela (recebimentos anteriores já abateram parte dela).
+    expect(baixada.data.valorPendente).toBeCloseTo(venda.valorPendente - parcela.saldo, 2);
+    expect(baixada.data.pagamentos.at(-1)?.valor).toBeCloseTo(parcela.saldo, 2);
+    expect(atualizada?.situacao).toBe("quitada");
+  });
+});
+
+describe("Mock API — Correção D2: recebimentos distribuídos entre as parcelas do FIADO", () => {
+  async function vendaComParcelasAbertas() {
+    const lista = (await pedir<VendaDetalhe[]>("GET", "/vendas")).data;
+    const candidata = lista.find(
+      (v) => v.status === "em_pagamento" && v.totalParcelas - v.parcelasPagas >= 2,
+    );
+    if (!candidata) throw new Error("seed sem venda com duas parcelas abertas");
+    return (await pedir<VendaDetalhe>("GET", `/vendas/${candidata.id}`)).data;
+  }
+  const centavos = (v: number) => Math.round(v * 100);
+
+  test("recebimento parcial quita a parcela mais antiga e abate a seguinte; soma dos saldos = saldo da venda; baixa cobra só o saldo", async () => {
+    const venda = await vendaComParcelasAbertas();
+    const abertas = venda.parcelas.filter((p) => p.saldo > 0);
+    const valor = Math.round((abertas[0]!.saldo + abertas[1]!.saldo / 2) * 100) / 100;
+    const recebida = (
+      await pedir<VendaDetalhe>("POST", `/vendas/${venda.id}/recebimentos`, {
+        forma: "DINHEIRO",
+        valor,
+        idempotencyKey: crypto.randomUUID(),
+      })
+    ).data;
+    const p1 = recebida.parcelas.find((p) => p.id === abertas[0]!.id)!;
+    const p2 = recebida.parcelas.find((p) => p.id === abertas[1]!.id)!;
+    expect(p1.situacao).toBe("quitada");
+    expect(p2.situacao).toBe("parcial");
+    expect(centavos(p2.saldo)).toBe(
+      centavos(abertas[1]!.saldo) - (centavos(valor) - centavos(abertas[0]!.saldo)),
+    );
+    expect(recebida.parcelas.reduce((t, p) => t + centavos(p.saldo), 0)).toBe(
+      centavos(recebida.valorPendente),
+    );
+
+    const acima = await motivos(
+      pedir("POST", `/vendas/${venda.id}/parcelas/${p2.id}/baixa`, {
+        formaPagamento: "PIX",
+        valor: p2.valor,
+        idempotencyKey: crypto.randomUUID(),
+      }),
+    );
+    expect(acima).toContain(`é maior que o saldo da parcela ${p2.numero}/${p2.total}`);
+
+    const baixada = (
+      await pedir<VendaDetalhe>("POST", `/vendas/${venda.id}/parcelas/${p2.id}/baixa`, {
+        formaPagamento: "PIX",
+        valor: p2.saldo,
+        idempotencyKey: crypto.randomUUID(),
+      })
+    ).data;
+    expect(baixada.pagamentos.at(-1)?.valor).toBeCloseTo(p2.saldo, 2);
+    expect(baixada.parcelas.find((p) => p.id === p2.id)?.situacao).toBe("quitada");
+    expect(baixada.parcelas.reduce((t, p) => t + centavos(p.saldo), 0)).toBe(
+      centavos(baixada.valorPendente),
+    );
   });
 });
 

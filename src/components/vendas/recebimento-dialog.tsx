@@ -54,8 +54,9 @@ const LIMITE_ADQUIRENTES = 100;
 const ESCOLHA_VAZIA: EscolhaFormaRecebimento = { forma: "", adquirenteId: "", parcelas: null };
 
 /**
- * Recebimento posterior (Etapa 18.29) — valor livre contra o saldo pendente — e baixa de UMA parcela (`parcela`
- * informada: o valor é o da parcela, quitada por inteiro).
+ * Recebimento posterior (Etapa 18.29) — valor livre contra o saldo pendente, distribuído pelo backend entre as
+ * parcelas — e baixa de UMA parcela (`parcela` informada: o valor é o SALDO da parcela, quitado por inteiro —
+ * Correção D2).
  *
  * Fase 5.3 — formas de pagamento fechadas (Fase 5.1):
  * - só as quatro formas recebíveis (DINHEIRO, PIX, CARTAO_DE_DEBITO, CARTAO_DE_CREDITO); FIADO nunca é oferecido aqui;
@@ -105,7 +106,8 @@ export function RecebimentoDialog({
   useEffect(() => {
     if (!open) return;
     setEscolha(ESCOLHA_VAZIA);
-    setValor(String(parcela ? parcela.valor : venda.valorPendente).replace(".", ","));
+    // Correção D2 — a baixa de parcela cobra o SALDO da parcela (valor original − já recebido).
+    setValor(String(parcela ? parcela.saldo : venda.valorPendente).replace(".", ","));
     setObservacao("");
   }, [open, parcela, venda.valorPendente]);
 
@@ -125,10 +127,14 @@ export function RecebimentoDialog({
     }));
   }
 
-  const numero = parcela ? parcela.valor : Number(valor.replace(",", "."));
-  // Na baixa de parcela o valor é o da parcela; a regra de quitação é do backend.
+  const numero = parcela ? parcela.saldo : Number(valor.replace(",", "."));
+  // Correção D2 — na baixa o valor é o saldo da parcela (nunca acima dele nem do saldo da venda); no recebimento
+  // livre, nunca acima do saldo da venda. O backend confere de novo.
   const valorInvalido =
-    !Number.isFinite(numero) || numero <= 0 || (!parcela && numero > venda.valorPendente + 0.005);
+    !Number.isFinite(numero) ||
+    numero <= 0 ||
+    numero > venda.valorPendente + 0.005 ||
+    (parcela !== null && numero > parcela.saldo + 0.005);
   const pendenciaForma = pendenciaDaEscolha(escolha, opcoesAdquirente);
   const invalido = pendenciaForma !== null || valorInvalido;
   const novoSaldo = Math.max(
@@ -176,6 +182,26 @@ export function RecebimentoDialog({
           />
         ) : (
           <div className="space-y-4">
+            {parcela ? (
+              // Correção D2 — a parcela pode ter recebido parte do valor por um recebimento posterior.
+              <dl
+                aria-label="Parcela"
+                className="space-y-1 rounded-lg border border-border/70 px-4 py-3 text-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <dt className="text-muted-foreground">Valor original da parcela</dt>
+                  <dd className="tabular-nums">{formatarMoeda(parcela.valor)}</dd>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <dt className="text-muted-foreground">Já recebido</dt>
+                  <dd className="tabular-nums">{formatarMoeda(parcela.valorRecebido)}</dd>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <dt className="font-medium text-foreground">Saldo da parcela</dt>
+                  <dd className="font-medium tabular-nums">{formatarMoeda(parcela.saldo)}</dd>
+                </div>
+              </dl>
+            ) : null}
             <dl className="space-y-2 rounded-lg bg-secondary/60 px-4 py-3 text-sm">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <dt className="text-sm text-muted-foreground">Saldo atual</dt>
@@ -209,7 +235,8 @@ export function RecebimentoDialog({
                 />
                 {parcela ? (
                   <p className="text-xs text-muted-foreground">
-                    Valor da parcela (a parcela é quitada por inteiro).
+                    Saldo da parcela (a baixa quita o saldo inteiro). Para receber só uma parte, use
+                    “Receber pagamento”.
                   </p>
                 ) : valorInvalido && valor ? (
                   <p className="text-xs text-destructive">

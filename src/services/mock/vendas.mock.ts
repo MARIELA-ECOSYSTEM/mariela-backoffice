@@ -1,5 +1,12 @@
 import { registerMock, type MockContext } from "./mock-transport";
 import {
+  aplicarNaParcela,
+  baixaDestaParcela,
+  distribuirRecebimento,
+  recalcularParcelas,
+  saldoDaParcela,
+} from "./parcelas-fiado.mock";
+import {
   agora,
   clonar,
   db,
@@ -221,7 +228,8 @@ export function registerVendasMocks(): void {
     if (idempotencyKey) {
       const existente = venda.pagamentos.find((item) => item.idempotencyKey === idempotencyKey);
       if (existente) {
-        if (arredondar(existente.valor) !== arredondar(parcela.valor))
+        // Correção D2 — replay só se a trilha DESTA parcela tiver a baixa com esse pagamento.
+        if (!baixaDestaParcela(parcela, existente.id))
           throw ApiError.conflict(
             "Esta idempotencyKey já foi usada para baixar outra parcela desta venda. Gere uma nova chave para esta operação.",
           );
@@ -229,14 +237,27 @@ export function registerVendasMocks(): void {
       }
     }
 
-    if (parcela.pagoEm) throw ApiError.validation("Esta parcela já está baixada.");
-    if (parcela.valor > venda.valorPendente)
+    // Correção D2 — a baixa quita o SALDO da parcela.
+    const saldo = saldoDaParcela(parcela);
+    if (saldo === 0) throw ApiError.validation("Esta parcela já está quitada.");
+    if (saldo > venda.valorPendente)
       throw ApiError.validation("Dados inválidos.", [
         {
           field: "valor",
-          message: `O valor da parcela (${parcela.valor.toFixed(2)}) excede o saldo pendente da venda (${venda.valorPendente.toFixed(2)}).`,
+          message: `O saldo da parcela (${saldo.toFixed(2)}) excede o saldo pendente da venda (${venda.valorPendente.toFixed(2)}).`,
         },
       ]);
+    if (payload.valor !== undefined && arredondar(Number(payload.valor)) !== saldo) {
+      throw ApiError.validation("Dados inválidos.", [
+        {
+          field: "valor",
+          message:
+            arredondar(Number(payload.valor)) > saldo
+              ? `O valor informado (${Number(payload.valor).toFixed(2)}) é maior que o saldo da parcela ${parcela.numero}/${parcela.total} (${saldo.toFixed(2)}).`
+              : `A baixa quita o saldo inteiro da parcela ${parcela.numero}/${parcela.total} (${saldo.toFixed(2)}). Para receber só uma parte, use "Receber pagamento".`,
+        },
+      ]);
+    }
 
     // Fase 5.1 — forma obrigatória (código recebível), nunca herdada da venda.
     const recebida = validarFormaRecebida(
@@ -244,19 +265,21 @@ export function registerVendasMocks(): void {
         forma: payload.formaPagamento,
         adquirenteId: payload.adquirenteId,
         parcelas: payload.parcelas,
-        valor: parcela.valor,
+        valor: saldo,
       },
       "formaPagamento",
     );
     const forma = recebida.forma;
 
-    parcela.pagoEm = agora();
-    parcela.formaPagamento = forma;
+    const dataBaixa = agora();
+    const pagamentoId = gerarId("pag");
+    aplicarNaParcela(parcela, saldo, { pagamentoId, data: dataBaixa, forma, origem: "baixa" });
+    recalcularParcelas(venda);
     venda.pagamentos.push({
-      id: gerarId("pag"),
+      id: pagamentoId,
       forma,
-      valor: parcela.valor,
-      dataPagamento: parcela.pagoEm,
+      valor: saldo,
+      dataPagamento: dataBaixa,
       parcelas: recebida.parcelas,
       observacao: `Parcela ${parcela.numero}/${parcela.total} (baixa no backoffice)`,
       ...(recebida.adquirenteId ? { adquirenteId: recebida.adquirenteId } : {}),
@@ -271,14 +294,14 @@ export function registerVendasMocks(): void {
     if (venda.valorPendente === 0) venda.status = "concluida";
     venda.historico.push({
       id: gerarId("ev"),
-      dataHora: parcela.pagoEm,
+      dataHora: dataBaixa,
       tipo: "baixa_parcela",
-      descricao: `Baixa da parcela ${parcela.numero}/${parcela.total} em ${ROTULO_FORMA[forma]}`,
+      descricao: `Baixa da parcela ${parcela.numero}/${parcela.total} em ${ROTULO_FORMA[forma]} (${saldo.toFixed(2)})`,
       autor: "Backoffice",
     });
 
-    // O valor recebido entra no caixa aberto (regra financeira do módulo Caixa).
-    registrarRecebimentoParcela(venda, parcela, forma);
+    // O valor recebido (o saldo da parcela) entra no caixa aberto (regra financeira do módulo Caixa).
+    registrarRecebimentoParcela(venda, parcela, forma, saldo);
 
     sincronizarResumo(venda);
     return { data: clonar(venda) };
@@ -343,8 +366,11 @@ export function registerVendasMocks(): void {
 
     const dataHora = agora();
     const observacao = payload.observacao?.trim() || undefined;
+    const pagamentoId = gerarId("pag");
+    // Correção D2 — distribuído entre as parcelas com saldo (vencimento mais antigo primeiro).
+    distribuirRecebimento(venda, arredondar(valor), { pagamentoId, data: dataHora, forma });
     venda.pagamentos.push({
-      id: gerarId("pag"),
+      id: pagamentoId,
       forma,
       valor: arredondar(valor),
       dataPagamento: dataHora,
@@ -358,7 +384,9 @@ export function registerVendasMocks(): void {
       venda.pagamentos.reduce((total, pagamento) => total + pagamento.valor, 0),
     );
     venda.valorPendente = arredondar(Math.max(0, venda.valorFinal - venda.valorPago));
+    venda.parcelasPagas = venda.parcelas.filter((item) => item.pagoEm).length;
     if (venda.valorPendente === 0) venda.status = "concluida";
+    recalcularParcelas(venda);
     venda.historico.push({
       id: gerarId("ev"),
       dataHora,

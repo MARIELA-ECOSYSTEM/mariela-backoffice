@@ -9,6 +9,7 @@ import type {
   VendaResumo,
 } from "@/types/venda";
 import { precoFinal } from "@/utils/produto";
+import { recalcularParcelas } from "./parcelas-fiado.mock";
 
 /**
  * Detalhamento determinístico das vendas de demonstração.
@@ -169,6 +170,11 @@ export function detalharVenda(venda: VendaResumo, catalogo: Produto[]): VendaDet
       vencimento: somarDias(venda.dataVenda, (numero - 1) * 30),
       pagoEm: null,
       formaPagamento: null,
+      // Correção D2 — campos de conciliação (os derivados são recalculados abaixo).
+      valorRecebido: 0,
+      saldo: valor,
+      situacao: "aberta",
+      recebimentos: [],
     });
   }
 
@@ -179,6 +185,16 @@ export function detalharVenda(venda: VendaResumo, catalogo: Produto[]): VendaDet
   parcelas.slice(0, pagas).forEach((parcela) => {
     parcela.pagoEm = parcela.numero === 1 ? venda.dataVenda : parcela.vencimento;
     parcela.formaPagamento = formaRecebida;
+    parcela.valorRecebido = parcela.valor;
+    parcela.recebimentos = [
+      {
+        pagamentoId: `${venda.id}_pag_${parcela.numero}`,
+        valor: parcela.valor,
+        data: parcela.pagoEm,
+        forma: formaRecebida,
+        origem: "baixa",
+      },
+    ];
     pagamentos.push({
       id: `${venda.id}_pag_${parcela.numero}`,
       forma: formaRecebida,
@@ -253,6 +269,7 @@ export function detalharVenda(venda: VendaResumo, catalogo: Produto[]): VendaDet
   venda.totalParcelas = totalParcelas;
   venda.parcelasPagas = parcelas.filter((parcela) => parcela.pagoEm).length;
   venda.status = status;
+  recalcularParcelas({ parcelas, status });
   venda.caixaId = `cx_${caixaCodigo.toLowerCase()}`;
   venda.caixaCodigo = caixaCodigo;
 

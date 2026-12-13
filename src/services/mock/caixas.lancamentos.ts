@@ -116,6 +116,8 @@ export function registrarRecebimentoParcela(
   venda: VendaDetalhe,
   parcela: ParcelaVenda,
   formaPagamento: FormaRecebimento,
+  /** Correção D2 — o valor efetivamente pago na baixa (o SALDO da parcela); padrão: o valor da parcela. */
+  valorPago: number = parcela.valor,
 ): void {
   registrarMovimentacao({
     dataHora: parcela.pagoEm ?? agora(),
@@ -126,7 +128,7 @@ export function registrarRecebimentoParcela(
     vendaId: venda.id,
     vendaCodigo: venda.codigo,
     formaPagamento,
-    valor: parcela.valor,
+    valor: valorPago,
     sentido: "entrada",
     observacao: `Baixa registrada no backoffice`,
     motivo: null,

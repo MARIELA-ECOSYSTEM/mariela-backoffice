@@ -131,17 +131,43 @@ export interface PagamentoVenda {
   idempotencyKey?: string;
 }
 
+/**
+ * Correção D2 — situação da parcela do FIADO, calculada pelo backend: `aberta` (nada recebido), `parcial` (parte
+ * recebida), `quitada` (saldo zero) ou `cancelada` (venda cancelada com a parcela ainda em aberto).
+ */
+export type SituacaoParcela = "aberta" | "parcial" | "quitada" | "cancelada";
+
+/** Correção D2 — uma aplicação de dinheiro na parcela (trilha de auditoria devolvida pelo backend). */
+export interface RecebimentoParcela {
+  /** `id` do pagamento da venda que originou a aplicação. */
+  pagamentoId: string;
+  valor: number;
+  /** ISO. */
+  data: string;
+  forma: FormaRecebimento;
+  /** `recebimento` posterior distribuído nas parcelas ou `baixa` desta parcela. */
+  origem: "recebimento" | "baixa";
+}
+
 export interface ParcelaVenda {
   id: string;
   numero: number;
   total: number;
+  /** Valor ORIGINAL da parcela. */
   valor: number;
   /** Vencimento em ISO. */
   vencimento: string;
-  /** Data da baixa; nulo enquanto em aberto. */
+  /** Data em que a parcela foi QUITADA; nulo enquanto houver saldo. */
   pagoEm: string | null;
-  /** Forma com que a parcela foi baixada (código recebível); `null` enquanto em aberto. */
+  /** Forma do pagamento que quitou a parcela (código recebível); `null` enquanto houver saldo. */
   formaPagamento: FormaRecebimento | null;
+  /** Correção D2 — quanto já foi aplicado à parcela (recebimentos distribuídos e baixa). */
+  valorRecebido: number;
+  /** Correção D2 — quanto ainda falta (valor − recebido; 0 quando quitada). */
+  saldo: number;
+  situacao: SituacaoParcela;
+  /** Correção D2 — trilha de cada aplicação. */
+  recebimentos: RecebimentoParcela[];
 }
 
 export type TipoEventoVenda =
@@ -262,6 +288,11 @@ export interface BaixaParcelaPayload {
   formaPagamento: FormaRecebimento;
   adquirenteId?: string;
   parcelas?: number;
+  /**
+   * Correção D2 — o SALDO da parcela exibido na tela (confirmação defensiva): o backend recusa se o saldo atual for
+   * diferente, em vez de cobrar um valor que a operadora não viu.
+   */
+  valor?: number;
   /**
    * Uma por OPERAÇÃO (Fase 2, `utils/operacao-pendente.ts`), reusada em toda nova tentativa, para o backend deduplicar retries.
    * Obrigatória no backend real (`BaixarParcelaDto.idempotencyKey`, `@IsNotEmpty()`).

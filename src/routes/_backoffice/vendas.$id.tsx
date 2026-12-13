@@ -302,6 +302,8 @@ function VendaDetalhePage() {
           // Fase 5.3 — a forma escolhida (código) e, nos cartões, adquirente e parcelas; nunca a forma da venda.
           payload: {
             formaPagamento: operacao.payload.forma,
+            // Correção D2 — o saldo da parcela que a operadora viu; o backend confere com o saldo atual.
+            valor: operacao.payload.valor,
             ...(operacao.payload.adquirenteId
               ? { adquirenteId: operacao.payload.adquirenteId }
               : {}),
@@ -402,7 +404,6 @@ function VendaDetalhePage() {
     return () => {
       ativa = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- só a troca de venda recarrega o registro
   }, [id]);
 
   /**
@@ -882,42 +883,55 @@ function VendaDetalhePage() {
                   {venda.parcelas.length === 0 ? (
                     <p className="text-sm text-muted-foreground">Venda à vista, sem parcelas.</p>
                   ) : (
+                    // Correção D2 — o backend distribui os recebimentos entre as parcelas: cada uma
+                    // traz o valor original, o já recebido, o saldo e a situação. "Dar baixa" só
+                    // aparece com saldo, e a baixa cobra exatamente esse saldo.
                     venda.parcelas.map((parcela) => (
                       <div
                         key={parcela.id}
                         className="flex flex-wrap items-center gap-3 rounded-xl border border-border px-3 py-2.5"
+                        data-parcela={parcela.numero}
+                        data-situacao={parcela.situacao}
                       >
                         <Badge variant="outline">
                           {parcela.numero}/{parcela.total}
                         </Badge>
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm tabular-nums">{formatarMoeda(parcela.valor)}</p>
+                          <p className="text-sm tabular-nums">
+                            {formatarMoeda(parcela.valor)}
+                            {parcela.situacao === "parcial" ? (
+                              <span className="text-muted-foreground">
+                                {" "}
+                                · recebido {formatarMoeda(parcela.valorRecebido)} · saldo{" "}
+                                <span className="text-warning">{formatarMoeda(parcela.saldo)}</span>
+                              </span>
+                            ) : null}
+                          </p>
                           <p className="text-xs text-muted-foreground">
                             Vencimento {formatarData(parcela.vencimento)}
                             {parcela.pagoEm
-                              ? ` · baixada em ${formatarData(parcela.pagoEm)} (${rotuloForma(parcela.formaPagamento)})`
+                              ? ` · quitada em ${formatarData(parcela.pagoEm)} (${rotuloForma(parcela.formaPagamento)})`
                               : ""}
                           </p>
                         </div>
-                        {parcela.pagoEm ? (
-                          <Badge variant="success">Paga</Badge>
-                        ) : venda.status === "cancelada" ? (
-                          <Badge variant="outline">Cancelada</Badge>
-                        ) : venda.valorPendente <= 0 ? (
-                          // Etapa 18.31 — venda pode quitar o saldo inteiro via
-                          // "Receber pagamento" sem baixar cada parcela formal
-                          // individualmente; sem isso, o botão "Dar baixa" ficava
-                          // visível numa venda já concluída e sempre falhava.
+                        {parcela.situacao === "quitada" ? (
                           <Badge variant="success">Quitada</Badge>
+                        ) : parcela.situacao === "cancelada" || venda.status === "cancelada" ? (
+                          <Badge variant="outline">Cancelada</Badge>
                         ) : (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={baixar.isPending}
-                            onClick={() => setRecebimento({ parcela })}
-                          >
-                            Dar baixa
-                          </Button>
+                          <>
+                            {parcela.situacao === "parcial" ? (
+                              <Badge variant="outline">Parcialmente paga</Badge>
+                            ) : null}
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={baixar.isPending}
+                              onClick={() => setRecebimento({ parcela })}
+                            >
+                              Dar baixa
+                            </Button>
+                          </>
                         )}
                       </div>
                     ))
@@ -1004,7 +1018,7 @@ function VendaDetalhePage() {
                         <p className="text-xs text-muted-foreground">
                           Ainda não recebido
                           {venda.parcelas.length > 0
-                            ? ` · ${venda.parcelas.filter((parcela) => !parcela.pagoEm).length} de ${venda.parcelas.length} parcela(s) em aberto`
+                            ? ` · ${venda.parcelas.filter((parcela) => parcela.saldo > 0).length} de ${venda.parcelas.length} parcela(s) em aberto`
                             : ""}
                         </p>
                       </div>
