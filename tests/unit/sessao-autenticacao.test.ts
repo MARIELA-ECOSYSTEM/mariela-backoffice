@@ -10,6 +10,8 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { BASE_API_TESTE } from "./apoio/ambiente";
+import { lerRequisicao, type RequisicaoLida } from "./apoio/requisicao";
 
 /**
  * Fase 22.8.7.3 — a renovação calcula SHA-256(R1) com `crypto.subtle.digest` (vínculo da chave de idempotência). No
@@ -33,9 +35,10 @@ function digestEmMicrotarefa(
 }
 
 // O cliente lê o ambiente na carga do módulo: API "real" (falsa) em vez do Mock, ANTES dos imports dinâmicos abaixo.
+// Etapa 5.9.1 — o mesmo valor já vem fixado para toda a suíte por `apoio/ambiente.ts` (preload); repetido aqui para
+// o arquivo continuar correto mesmo rodado sozinho fora do `bun test` configurado.
 process.env.VITE_USE_MOCK_API = "false";
-process.env.VITE_API_URL = "http://api.ficticia.invalid/api/v1";
-const BASE_API = "http://api.ficticia.invalid/api/v1";
+process.env.VITE_API_URL = BASE_API_TESTE;
 
 const { apiClient, classificarFalhaDeAutenticacao, getToken } =
   await import("@/services/api/client");
@@ -73,20 +76,37 @@ interface Chamada {
 
 const chamadas: Chamada[] = [];
 let pendentes = 0;
+/** Etapa 5.9.1 — requisições recusadas por irem para fora da API fictícia (aparecem na mensagem de `chamada`). */
+const foraDaApi: string[] = [];
 
 function fetchFalso(url: string | URL, init?: RequestInit): Promise<Response> {
+  // Etapa 5.9.1 — método, caminho (pathname + query, relativo a /api/v1) e corpo lidos da URL interpretada; uma URL
+  // fora da API fictícia rejeita NA HORA (sem ficar pendente), com a causa na mensagem.
+  let requisicao: RequisicaoLida;
+  try {
+    requisicao = lerRequisicao(url, init);
+  } catch (erroDeUrl) {
+    foraDaApi.push(String(url));
+    return Promise.reject(erroDeUrl);
+  }
   return new Promise((resolve, reject) => {
     pendentes += 1;
     const headers = (init?.headers ?? {}) as Record<string, string>;
-    const concluir = () => (pendentes -= 1);
+    let concluida = false;
+    const concluir = () => {
+      if (concluida) return false;
+      concluida = true;
+      pendentes -= 1;
+      return true;
+    };
     chamadas.push({
-      metodo: init?.method ?? "GET",
-      caminho: String(url).slice(BASE_API.length),
-      corpo: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      metodo: requisicao.metodo,
+      caminho: requisicao.caminho,
+      corpo: requisicao.corpo,
       autorizacao: headers.authorization ?? null,
       idempotencia: headers["Idempotency-Key"] ?? null,
       responder: (status, corpo) => {
-        concluir();
+        if (!concluir()) return;
         resolve({
           ok: status >= 200 && status < 300,
           status,
@@ -94,11 +114,11 @@ function fetchFalso(url: string | URL, init?: RequestInit): Promise<Response> {
         } as Response);
       },
       falharRede: () => {
-        concluir();
+        if (!concluir()) return;
         reject(new TypeError("Failed to fetch"));
       },
       timeout: () => {
-        concluir();
+        if (!concluir()) return;
         reject(new DOMException("The operation was aborted.", "AbortError"));
       },
     });
@@ -111,7 +131,10 @@ async function chamada(n: number): Promise<Chamada> {
   const c = chamadas[n];
   if (!c) {
     throw new Error(
-      `chamada #${n} não aconteceu; houve: ${chamadas.map((x) => x.caminho).join(", ")}`,
+      `chamada #${n} não aconteceu; houve: ${chamadas.map((x) => x.caminho).join(", ")}` +
+        (foraDaApi.length
+          ? `; recusadas por irem para FORA da API fictícia: ${foraDaApi.join(", ")} (ver tests/unit/apoio/ambiente.ts)`
+          : ""),
     );
   }
   return c;
@@ -211,6 +234,7 @@ beforeEach(() => {
   limparSessao();
   chamadas.length = 0;
   pendentes = 0;
+  foraDaApi.length = 0;
   eventos.limparUsuario = eventos.irParaLogin = eventos.limparCache = 0;
   dadosSessionStorage.clear();
   dadosSessionStorage.set(CHAVE_PENDENCIA, PENDENCIA);
@@ -218,8 +242,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  // Nenhuma requisição pode ficar pendurada (cada teste resolve explicitamente tudo o que provocou).
-  expect(pendentes).toBe(0);
+  // Nenhuma requisição pode ficar pendurada (cada teste resolve explicitamente tudo o que provocou). Etapa 5.9.1 — se um
+  // teste falhar no meio e deixar alguma, ela é REJEITADA aqui (falha de rede), antes da verificação: o estado do
+  // cliente (ex.: a renovação em andamento) nunca vaza para o teste seguinte nem segura a suíte até o timeout.
+  const penduradas = pendentes;
+  for (const c of chamadas) c.falharRede();
+  expect(penduradas).toBe(0);
   // 8.4 — nenhuma lógica de sessão toca nas operações pendentes nem envia cancelamento/devolução.
   expect(acessosSessionStorage).toEqual([]);
   expect(dadosSessionStorage.get(CHAVE_PENDENCIA)).toBe(PENDENCIA);

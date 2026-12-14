@@ -9,10 +9,12 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
+import { BASE_API_TESTE } from "./apoio/ambiente";
+import { lerRequisicao, type RequisicaoLida } from "./apoio/requisicao";
 
+// Etapa 5.9.1 — o mesmo valor já vem fixado para toda a suíte por `apoio/ambiente.ts` (preload).
 process.env.VITE_USE_MOCK_API = "false";
-process.env.VITE_API_URL = "http://api.ficticia.invalid/api/v1";
-const BASE_API = "http://api.ficticia.invalid/api/v1";
+process.env.VITE_API_URL = BASE_API_TESTE;
 
 const { apiClient } = await import("@/services/api/client");
 const { authApi } = await import("@/services/api/auth.api");
@@ -132,12 +134,22 @@ interface Chamada {
   falharRede: () => void;
 }
 const chamadas: Chamada[] = [];
+/** Etapa 5.9.1 — requisições recusadas por irem para fora da API fictícia (aparecem na mensagem de `chamada`). */
+const foraDaApi: string[] = [];
 function fetchFalso(url: string | URL, init?: RequestInit): Promise<Response> {
+  // Etapa 5.9.1 — caminho lido da URL interpretada; URL fora da API fictícia rejeita na hora, com a causa.
+  let requisicao: RequisicaoLida;
+  try {
+    requisicao = lerRequisicao(url, init);
+  } catch (erroDeUrl) {
+    foraDaApi.push(String(url));
+    return Promise.reject(erroDeUrl);
+  }
   return new Promise((resolve, reject) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     chamadas.push({
-      caminho: String(url).slice(BASE_API.length),
-      corpo: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      caminho: requisicao.caminho,
+      corpo: requisicao.corpo,
       idempotencia: headers["Idempotency-Key"] ?? null,
       responder: (status, corpo) =>
         resolve({
@@ -154,7 +166,10 @@ async function chamada(n: number): Promise<Chamada> {
   const c = chamadas[n];
   if (!c)
     throw new Error(
-      `chamada #${n} não aconteceu; houve: ${chamadas.map((x) => x.caminho).join(", ")}`,
+      `chamada #${n} não aconteceu; houve: ${chamadas.map((x) => x.caminho).join(", ")}` +
+        (foraDaApi.length
+          ? `; recusadas por irem para FORA da API fictícia: ${foraDaApi.join(", ")} (ver tests/unit/apoio/ambiente.ts)`
+          : ""),
     );
   return c;
 }
@@ -244,6 +259,7 @@ beforeEach(() => {
   limparSessao();
   marcadorSessaoNativaStorageAtual.clear();
   chamadas.length = 0;
+  foraDaApi.length = 0;
   nativo = new NativoFalso();
   abrirApp();
   logs = [];
