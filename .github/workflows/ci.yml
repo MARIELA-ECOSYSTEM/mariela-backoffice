@@ -60,8 +60,20 @@ jobs:
       - name: Lint (ESLint + Prettier)
         run: bun run lint
 
+      # Etapa 5.9.2 — além da saída normal no log, o Bun grava um JUnit XML (o único relatório legível por máquina que
+      # o `bun test` oferece). O código de saída continua sendo o do `bun test`: falha reprova o job como antes.
       - name: Testes unitários (idempotência, reconciliação, efeitos posteriores)
-        run: bun test tests/unit
+        id: testes
+        run: bun test tests/unit --reporter=junit --reporter-outfile="$RUNNER_TEMP/bun-testes-unitarios.xml"
+
+      # Resumo no Job Summary (equivalente ao "Vitest Test Report" do PDV). Roda também quando os testes falham
+      # (`!cancelled()`), mas não quando a etapa de testes nem rodou. Não altera o resultado da etapa de testes; arquivos
+      # de `tests/unit` ausentes do XML (erro ao carregar) aparecem como "sem resultado", nunca como aprovados.
+      - name: Resumo dos testes unitários
+        if: ${{ !cancelled() && steps.testes.outcome != 'skipped' }}
+        env:
+          RESULTADO_TESTES: ${{ steps.testes.outcome }}
+        run: node scripts/ci/resumo-testes-unitarios.mjs "$RUNNER_TEMP/bun-testes-unitarios.xml" tests/unit
 
       - name: Build de produção do frontend
         run: bun run build
