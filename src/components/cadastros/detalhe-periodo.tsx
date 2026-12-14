@@ -5,7 +5,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { CodigoBadge } from "@/components/common/codigo-badge";
 import { EmptyState } from "@/components/common/states";
 import { formatarData, formatarMoeda } from "@/utils/format";
-import { fotosDoProduto, precoFinal } from "@/utils/produto";
+import { precoFinal } from "@/utils/produto";
+import { capaDoProduto } from "@/utils/galeria";
 import { LABEL_VIGENCIA, statusVigencia } from "@/utils/vitrine";
 import type { ItemPeriodo } from "@/components/cadastros/periodo-card";
 import type { Produto } from "@/types/produto";
@@ -138,7 +139,7 @@ export function DetalhePeriodo({
           ) : (
             <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
               {produtos.map((produto) => {
-                const capa = fotosDoProduto(produto)[0]?.url ?? null;
+                const capa = capaDoProduto(produto);
                 return (
                   <Link
                     key={produto.id}

@@ -18,6 +18,8 @@ import { useDefinirPromocao, useExcluirProduto, useProduto } from "@/hooks/use-p
 import { useCampanhas, useColecoes, useFornecedores } from "@/hooks/use-cadastros";
 import { formatarData, formatarMoeda, formatarPercentual, pluralizar } from "@/utils/format";
 import { lucroFinal, precoFinal } from "@/utils/produto";
+import { fotoDaVariante } from "@/utils/galeria";
+import { ImagemComReserva } from "@/components/produtos/fotos/galeria-fotos-produto";
 import { mensagemDeErro } from "@/services/api/client";
 import type { Produto } from "@/types/produto";
 
@@ -94,11 +96,10 @@ function EstoquePorVariante({ produto }: { produto: Produto }) {
           className="flex gap-3 rounded-xl border border-border bg-surface/50 p-3"
         >
           <div className="size-16 shrink-0 overflow-hidden rounded-lg border border-border bg-card">
-            {variante.foto ? (
-              <img
-                src={variante.foto}
+            {fotoDaVariante(produto, variante) ? (
+              <ImagemComReserva
+                src={fotoDaVariante(produto, variante) as string}
                 alt={variante.cor}
-                loading="lazy"
                 className="size-full object-cover"
               />
             ) : (

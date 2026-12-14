@@ -88,7 +88,7 @@ beforeEach(() => {
   [produto, outro] = [db.produtos[0]!, db.produtos[1]!];
   for (const p of [produto, outro]) {
     p.midias = [];
-    p.midiaPrincipalId = null;
+    for (const v of p.variantes) v.midiaPrincipalId = null;
   }
 });
 
@@ -102,7 +102,13 @@ async function deixarPendente(
   const chamadas: string[] = [];
   armazenamento.simularFalhasDeMidia([falha]);
   const r = await envio.enviarMidia(
-    { produtoId: p.id, arquivo: jpg(n), kind: "image", principal: true },
+    {
+      produtoId: p.id,
+      arquivo: jpg(n),
+      kind: "image",
+      varianteId: p.variantes[0]!.id,
+      principal: true,
+    },
     abrirApp(pc, chamadas),
   );
   expect(r.estado).toBe("confirmacao_pendente");
@@ -134,7 +140,13 @@ describe("registro durável antes da confirmação", () => {
     let urlAssinada = "";
     d.transporte = (req) => ((urlAssinada = req.url), armazenamento.receberEnvioMock(req));
     const r = await envio.enviarMidia(
-      { produtoId: produto.id, arquivo: jpg(), kind: "image", principal: true },
+      {
+        produtoId: produto.id,
+        arquivo: jpg(),
+        kind: "image",
+        varianteId: produto.variantes[0]!.id,
+        principal: true,
+      },
       d,
     );
     expect(r.estado).toBe("confirmado");
@@ -179,7 +191,15 @@ describe("registro durável antes da confirmação", () => {
       transporte: (req) => ((puts += 1), armazenamento.receberEnvioMock(req)),
     });
     pc.falharGravacao = true;
-    const r = await envio.enviarMidia({ produtoId: produto.id, arquivo: jpg(), kind: "image" }, d);
+    const r = await envio.enviarMidia(
+      {
+        produtoId: produto.id,
+        arquivo: jpg(),
+        kind: "image",
+        varianteId: produto.variantes[0]!.id,
+      },
+      d,
+    );
     expect(r.estado).toBe("confirmacao_nao_enviada");
     if (r.estado !== "confirmacao_nao_enviada") throw new Error();
     expect(r.falha).toMatchObject({ tipo: "persistencia_indisponivel", etapa: "confirmacao" });
@@ -205,7 +225,15 @@ describe("registro durável antes da confirmação", () => {
         registro.criarArmazenamentoConfirmacoesSobreStorage(() => null),
       ),
     });
-    const r = await envio.enviarMidia({ produtoId: produto.id, arquivo: jpg(), kind: "image" }, d);
+    const r = await envio.enviarMidia(
+      {
+        produtoId: produto.id,
+        arquivo: jpg(),
+        kind: "image",
+        varianteId: produto.variantes[0]!.id,
+      },
+      d,
+    );
     expect(r).toMatchObject({ estado: "falhou", falha: { tipo: "persistencia_indisponivel" } });
     expect(chamadas).toEqual([]);
   });
@@ -323,13 +351,31 @@ describe("integridade", () => {
     await deixarPendente(pc, "confirmacao-rede", produto);
     const d = abrirApp(pc, []);
     expect(
-      await envio.enviarMidia({ produtoId: produto.id, arquivo: jpg(2), kind: "image" }, d),
+      await envio.enviarMidia(
+        {
+          produtoId: produto.id,
+          arquivo: jpg(2),
+          kind: "image",
+          varianteId: produto.variantes[0]!.id,
+        },
+        d,
+      ),
     ).toMatchObject({
       estado: "falhou",
       falha: { tipo: "reconciliacao_pendente" },
     });
     expect(
-      (await envio.enviarMidia({ produtoId: outro.id, arquivo: jpg(3), kind: "image" }, d)).estado,
+      (
+        await envio.enviarMidia(
+          {
+            produtoId: outro.id,
+            arquivo: jpg(3),
+            kind: "image",
+            varianteId: outro.variantes[0]!.id,
+          },
+          d,
+        )
+      ).estado,
     ).toBe("confirmado");
   });
 
@@ -372,7 +418,15 @@ describe("sessão", () => {
       return r;
     };
     d.api = { ...d.api, confirmarUpload: confirmarOriginal };
-    const r = await envio.enviarMidia({ produtoId: produto.id, arquivo: jpg(), kind: "image" }, d);
+    const r = await envio.enviarMidia(
+      {
+        produtoId: produto.id,
+        arquivo: jpg(),
+        kind: "image",
+        varianteId: produto.variantes[0]!.id,
+      },
+      d,
+    );
     expect(r).toMatchObject({ estado: "confirmacao_pendente", falha: { tipo: "sessao" } });
     expect(chamadas).toEqual(["POST solicitar"]);
     expect(pc.storage.length).toBe(1);

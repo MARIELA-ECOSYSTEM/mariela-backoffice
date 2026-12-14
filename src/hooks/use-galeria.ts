@@ -15,7 +15,7 @@ import {
 import type { GaleriaProduto } from "@/types/media";
 
 /**
- * Fase 22.8.9.9.2 (M2) — camada de dados da galeria para a interface (M3). Nenhuma tela usa estes hooks ainda.
+ * Fase 22.8.9.9.2 (M2) — camada de dados da galeria para a interface. Fase 7: galeria por variante.
  * Toda comunicação HTTP fica em `galeriaApi` e `envio-midia`; aqui só cache e invalidação.
  */
 export const galeriaKeys = {
@@ -48,7 +48,7 @@ export function useGaleria(produtoId: string) {
   });
 }
 
-/** Atualiza o cache com a galeria devolvida e invalida o produto (a imagem principal/legado podem mudar). */
+/** Atualiza o cache com a galeria devolvida e invalida o produto (a capa e as principais das variantes podem mudar). */
 function useAplicarGaleria(produtoId: string) {
   const queryClient = useQueryClient();
   return (galeria: GaleriaProduto) => {
@@ -66,19 +66,12 @@ export function useDefinirMidiaPrincipal(produtoId: string) {
   });
 }
 
+/** Fase 7 — reordena a galeria de UMA variante (lista completa das imagens dela, na nova ordem). */
 export function useReordenarMidias(produtoId: string) {
   const aplicar = useAplicarGaleria(produtoId);
   return useMutation({
-    mutationFn: (midiaIds: string[]) => galeriaApi.reordenar(produtoId, midiaIds),
-    onSuccess: aplicar,
-  });
-}
-
-export function useAssociarVarianteMidia(produtoId: string) {
-  const aplicar = useAplicarGaleria(produtoId);
-  return useMutation({
-    mutationFn: ({ midiaId, varianteId }: { midiaId: string; varianteId: string | null }) =>
-      galeriaApi.associarVariante(produtoId, midiaId, varianteId),
+    mutationFn: ({ varianteId, midiaIds }: { varianteId: string; midiaIds: string[] }) =>
+      galeriaApi.reordenar(produtoId, varianteId, midiaIds),
     onSuccess: aplicar,
   });
 }

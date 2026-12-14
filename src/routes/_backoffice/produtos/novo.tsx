@@ -4,13 +4,10 @@ import { toast } from "sonner";
 import { ArrowRight, CheckCircle2 } from "lucide-react";
 import { Page } from "@/components/layout/page";
 import { ProdutoForm } from "@/components/produtos/produto-form";
-import { GaleriaFotosProduto } from "@/components/produtos/fotos/galeria-fotos-produto";
-import { SeletorFotos } from "@/components/produtos/fotos/seletor-fotos";
 import { SeletorVideo, VideoProduto } from "@/components/produtos/video/video-produto";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFilaFotos } from "@/hooks/use-fila-fotos";
-import { useGaleria } from "@/hooks/use-galeria";
 import { useCriarProduto } from "@/hooks/use-produtos";
 import { mensagemDeErro } from "@/services/api/client";
 import type { ProdutoFormValues } from "@/schemas/produto.schema";
@@ -30,19 +27,16 @@ export const Route = createFileRoute("/_backoffice/produtos/novo")({
 });
 
 /**
- * Fase 22.8.9.9.4 (M3) — as fotos podem ser escolhidas ANTES de salvar (só seleção e pré-visualização). Ao criar:
- * 1) o produto é criado UMA vez; 2) com o id confirmado, a galeria é liberada e as fotos escolhidas são enviadas.
- * Se o cadastro falhar, nada é enviado (a seleção continua). Se uma foto falhar, o produto NÃO é criado de novo: a tela
- * passa a ser a galeria do produto já criado, onde a foto pode ser reenviada.
+ * Cadastro do produto. Fase 7 — as FOTOS pertencem às cores (variantes), que só existem depois do cadastro: elas são
+ * enviadas na galeria de cada cor, na edição do produto. O VÍDEO (do produto) pode ser escolhido ANTES de salvar (só
+ * seleção): ao criar, 1) o produto é criado UMA vez; 2) com o id confirmado, o vídeo escolhido é enviado. Se o
+ * cadastro falhar, nada é enviado (a seleção continua). Se o vídeo falhar, o produto NÃO é criado de novo: a tela
+ * passa a ser o vídeo do produto já criado, onde ele pode ser reenviado.
  */
 function NovoProdutoPage() {
   const navigate = useNavigate();
   const criar = useCriarProduto();
   const [criado, setCriado] = useState<Produto | null>(null);
-  const { data: galeria } = useGaleria(criado?.id ?? "");
-  const imagensNaGaleria = galeria?.midias.filter((m) => m.tipo === "image").length ?? 0;
-  const fila = useFilaFotos({ imagensNaGaleria });
-  // Fase 22.8.9.9.6 (M4) — o vídeo escolhido no cadastro (no máximo 1), enviado depois das fotos.
   const filaVideo = useFilaFotos({ imagensNaGaleria: 0, kind: "video" });
   const enviouRef = useRef(false);
 
@@ -50,8 +44,10 @@ function NovoProdutoPage() {
     if (criado) return; // nunca cria o mesmo produto duas vezes
     try {
       const produto = await criar.mutateAsync(values);
-      toast.success("Produto criado com sucesso.");
-      if (fila.fila.length === 0 && filaVideo.fila.length === 0) {
+      toast.success(
+        "Produto criado com sucesso. Cadastre as cores para enviar as fotos de cada uma.",
+      );
+      if (filaVideo.fila.length === 0) {
         void navigate({ to: "/produtos/$id", params: { id: produto.id } });
         return;
       }
@@ -62,17 +58,13 @@ function NovoProdutoPage() {
     }
   }
 
-  // Produto confirmado pelo backend: só agora as fotos e o vídeo escolhidos são enviados (uma vez, por decisão do
-  // operador ao clicar em "Criar produto"), EM SEQUÊNCIA — o fluxo de envio admite um envio por produto de cada vez.
+  // Produto confirmado pelo backend: só agora o vídeo escolhido é enviado (uma vez, por decisão do operador).
   useEffect(() => {
     if (criado && !enviouRef.current) {
       enviouRef.current = true;
-      void (async () => {
-        await fila.enviarTodos(criado.id);
-        await filaVideo.enviarTodos(criado.id);
-      })();
+      void filaVideo.enviarTodos(criado.id);
     }
-  }, [criado, fila, filaVideo]);
+  }, [criado, filaVideo]);
 
   return (
     <Page
@@ -82,7 +74,7 @@ function NovoProdutoPage() {
         { label: "Produtos", to: "/produtos" },
         { label: "Novo" },
       ]}
-      descricao="O cadastro inicial não cria estoque. Depois de salvar, adicione as variantes por cor e os tamanhos."
+      descricao="O cadastro inicial não cria estoque. Depois de salvar, adicione as variantes por cor, os tamanhos e as fotos de cada cor."
     >
       <div className="max-w-4xl space-y-6">
         {criado ? (
@@ -93,12 +85,7 @@ function NovoProdutoPage() {
             >
               <p className="flex items-center gap-2 text-sm">
                 <CheckCircle2 aria-hidden className="size-4 text-success" />
-                Produto <strong>{criado.nome}</strong> criado.{" "}
-                {filaVideo.fila.length === 0
-                  ? "As fotos escolhidas estão sendo enviadas para a galeria."
-                  : fila.fila.length === 0
-                    ? "O vídeo escolhido está sendo enviado para a galeria."
-                    : "As fotos e o vídeo escolhidos estão sendo enviados para a galeria."}
+                Produto <strong>{criado.nome}</strong> criado. O vídeo escolhido está sendo enviado.
               </p>
               <Button asChild size="sm">
                 <Link to="/produtos/$id" params={{ id: criado.id }}>
@@ -106,14 +93,6 @@ function NovoProdutoPage() {
                 </Link>
               </Button>
             </div>
-            <Card className="shadow-card">
-              <CardHeader>
-                <CardTitle className="font-display text-xl">Fotos</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <GaleriaFotosProduto produto={criado} fila={fila} />
-              </CardContent>
-            </Card>
             <Card className="shadow-card">
               <CardHeader>
                 <CardTitle className="font-display text-xl">Vídeo</CardTitle>
@@ -134,11 +113,11 @@ function NovoProdutoPage() {
                   <CardHeader>
                     <CardTitle className="font-display text-xl">Fotos</CardTitle>
                   </CardHeader>
-                  <CardContent className="space-y-2">
-                    <p className="text-xs text-muted-foreground">
-                      As fotos escolhidas aqui são enviadas depois que o produto for criado.
+                  <CardContent>
+                    <p className="text-sm text-muted-foreground">
+                      Cada cor do produto tem a sua galeria de fotos. Depois de criar o produto,
+                      cadastre as cores e envie as fotos de cada uma na edição do produto.
                     </p>
-                    <SeletorFotos fila={fila} produtoId={null} imagensNaGaleria={0} />
                   </CardContent>
                 </Card>
                 <Card className="shadow-card">

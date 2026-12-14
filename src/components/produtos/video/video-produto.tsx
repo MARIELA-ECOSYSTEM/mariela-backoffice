@@ -10,7 +10,7 @@ import { useMontado } from "@/hooks/use-montado";
 import { classificarErroMidia } from "@/services/midia/envio-midia";
 import { LIMITES_GALERIA } from "@/types/media";
 import type { Produto } from "@/types/produto";
-import { galeriaEfetiva } from "@/utils/galeria";
+
 import {
   DURACAO_MAXIMA_VIDEO_S,
   lerDuracaoVideo,
@@ -165,14 +165,20 @@ export function VideoProduto({
   });
   const fila = filaExterna ?? filaInterna;
   const remover = useRemoverMidia(produto.id);
-  const legado = galeriaEfetiva({ ...produto, midias: [] }).video;
   const montado = useMontado();
 
   async function removerVideo() {
     if (!video) return;
     try {
-      await remover.mutateAsync(video.id);
-      if (montado.current) toast.success("Vídeo removido do produto.");
+      const resposta = await remover.mutateAsync(video.id);
+      if (!montado.current) return;
+      if (resposta.arquivoPendente) {
+        toast.warning(
+          "O vídeo saiu do produto, mas o arquivo ainda não foi apagado do armazenamento. Tente remover de novo mais tarde.",
+        );
+      } else {
+        toast.success("Vídeo removido do produto.");
+      }
     } catch (erro) {
       if (montado.current)
         toast.error(
@@ -213,7 +219,7 @@ export function VideoProduto({
                 </Button>
               }
               titulo="Remover o vídeo do produto?"
-              descricao="O vídeo sai da galeria do produto."
+              descricao="O vídeo sai do produto e o arquivo é apagado do armazenamento."
               confirmarLabel="Remover"
               onConfirm={removerVideo}
             />
@@ -224,20 +230,6 @@ export function VideoProduto({
           Este produto ainda não tem vídeo.
         </p>
       )}
-
-      {!video && legado ? (
-        <section
-          aria-label="Vídeo antigo da variante"
-          className="space-y-2 rounded-lg border border-border p-3"
-        >
-          <p className="text-sm font-medium">Vídeo antigo (URL cadastrada numa variante)</p>
-          <p className="text-xs text-muted-foreground">
-            Continua guardado na variante e não é convertido nem apagado. Um vídeo enviado aqui
-            passa a valer no lugar dele.
-          </p>
-          <PlayerVideo url={legado.url} titulo={`Vídeo antigo de ${produto.nome}`} />
-        </section>
-      ) : null}
 
       <SeletorVideo
         fila={fila}

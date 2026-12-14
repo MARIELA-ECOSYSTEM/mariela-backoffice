@@ -9,6 +9,7 @@ import type {
   SaidaEstoqueRequest,
 } from "@/types/estoque";
 import type { Variante } from "@/types/variante";
+import { capaDoProduto, urlsDoProduto } from "@/utils/galeria";
 
 /**
  * Fase 2 — espelho de `EstoqueService.registrarManual` do backend: mesma `idempotencyKey` + mesma movimentação →
@@ -69,10 +70,9 @@ export function registerEstoqueMocks(): void {
         codProduto: produto.codProduto,
         nome: produto.nome,
         categoria: produto.categoria,
-        foto: produto.variantes[0]?.foto ?? null,
-        fotos: produto.variantes
-          .map((variante) => variante.foto)
-          .filter((foto): foto is string => Boolean(foto)),
+        // Fase 7 — mesma regra do backend: capa do produto e todas as fotos, cor a cor.
+        foto: capaDoProduto(produto),
+        fotos: urlsDoProduto(produto),
         cores: produto.variantes.map((variante) => ({
           varianteId: variante.id,
           cor: variante.cor,

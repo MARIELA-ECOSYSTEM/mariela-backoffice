@@ -2,7 +2,6 @@ import { apiClient } from "./client";
 import type { ApiFacets, ApiMeta, QueryParams } from "@/types/api";
 import { selecaoParaQuery } from "@/lib/filtros/facetas-servidor";
 import type {
-  FotoPrincipalRequest,
   NovidadeRequest,
   Produto,
   ProdutoFiltros,
@@ -55,11 +54,6 @@ export const produtosApi = {
 
   async excluir(id: string): Promise<void> {
     await apiClient.delete<{ id: string }>(`/produtos/${id}`);
-  },
-
-  async definirFotoPrincipal(id: string, payload: FotoPrincipalRequest): Promise<Produto> {
-    const { data } = await apiClient.patch<Produto>(`/produtos/${id}/foto-principal`, payload);
-    return data;
   },
 
   async definirNovidade(id: string, payload: NovidadeRequest): Promise<Produto> {

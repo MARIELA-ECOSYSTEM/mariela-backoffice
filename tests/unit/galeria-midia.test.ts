@@ -85,8 +85,16 @@ beforeEach(() => {
   reiniciarGaleriaMock();
   produto = db.produtos[0]!;
   produto.midias = [];
-  produto.midiaPrincipalId = null;
+  for (const v of produto.variantes) v.midiaPrincipalId = null;
 });
+
+/** Fase 7 — dona das imagens enviadas por `enviarImagem` (a primeira cor do produto do seed). */
+const varianteA = () => produto.variantes[0]!.id;
+/** Principal efetiva da variante na resposta da galeria. */
+const principalDe = (
+  g: { variantes: { varianteId: string; midiaPrincipalId: string | null }[] },
+  varianteId = varianteA(),
+) => g.variantes.find((v) => v.varianteId === varianteId)?.midiaPrincipalId ?? null;
 afterAll(() => {
   armazenamento.definirRelogioMidiaMock(null);
   limparSessao();
@@ -97,7 +105,10 @@ async function enviarImagem(
   n = 1,
   extra: Partial<import("@/services/midia/envio-midia").ParametrosEnvio> = {},
 ) {
-  return envio.enviarMidia({ produtoId: produto.id, arquivo: jpg(n), kind: "image", ...extra }, d);
+  return envio.enviarMidia(
+    { produtoId: produto.id, arquivo: jpg(n), kind: "image", varianteId: varianteA(), ...extra },
+    d,
+  );
 }
 
 // ─── Fluxo ─────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -112,12 +123,12 @@ describe("solicitação, envio direto e confirmação", () => {
     expect(r.midia).toMatchObject({
       id: r.uploadId,
       tipo: "image",
-      origem: "upload",
       contentType: "image/jpeg",
       tamanho: 1024,
+      varianteId: varianteA(),
     });
     expect(r.galeria.midias.map((m) => m.id)).toEqual([r.uploadId]);
-    expect(r.galeria.midiaPrincipalId).toBe(r.uploadId);
+    expect(principalDe(r.galeria)).toBe(r.uploadId);
   });
 
   test("2. vídeo: solicita, envia e confirma (sem principal e sem variante)", async () => {
@@ -128,7 +139,7 @@ describe("solicitação, envio direto e confirmação", () => {
     expect(r.estado).toBe("confirmado");
     if (r.estado !== "confirmado") throw new Error();
     expect(r.midia).toMatchObject({ tipo: "video", contentType: "video/mp4", varianteId: null });
-    expect(r.galeria.midiaPrincipalId).toBeNull();
+    expect(r.galeria.variantes.every((v) => v.midiaPrincipalId === null)).toBe(true);
   });
 
   test("3. o PUT usa EXATAMENTE método e cabeçalhos devolvidos; o arquivo nunca vai ao backend", async () => {
@@ -153,7 +164,13 @@ describe("solicitação, envio direto e confirmação", () => {
     ]);
     // A solicitação é só JSON: nome, tipo, kind e tamanho — nenhum binário.
     expect(corpos).toEqual([
-      { fileName: "foto-1.jpg", contentType: "image/jpeg", kind: "image", size: 1024 },
+      {
+        fileName: "foto-1.jpg",
+        contentType: "image/jpeg",
+        kind: "image",
+        size: 1024,
+        varianteId: varianteA(),
+      },
     ]);
   });
 
@@ -431,83 +448,62 @@ describe("falhas", () => {
 // ─── Galeria ───────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe("galeria", () => {
-  test("13. galeria vazia", async () => {
-    expect(await apiMock().listar(produto.id)).toEqual({ midias: [], midiaPrincipalId: null });
-    expect(
-      galeriaEfetiva({
-        ...produto,
-        variantes: produto.variantes.map((v) => ({ ...v, foto: null, video: null })),
-      }),
-    ).toEqual({
-      fonte: "vazia",
-      imagens: [],
-      video: null,
+  test("13. galeria vazia: todas as variantes sem principal; nada a exibir", async () => {
+    expect(await apiMock().listar(produto.id)).toEqual({
+      midias: [],
+      variantes: produto.variantes.map((v) => ({ varianteId: v.id, midiaPrincipalId: null })),
     });
+    expect(galeriaEfetiva({ ...produto, midias: [] })).toEqual({ imagens: [], video: null });
   });
 
-  test("14. produto só com URLs antigas: valem os campos legados; com imagem na galeria, a galeria manda", () => {
-    const [v1, v2] = [produto.variantes[0]!, produto.variantes[1] ?? produto.variantes[0]!];
-    const legado: Produto = {
-      ...produto,
-      midias: undefined as never,
-      fotoPrincipalVarianteId: v2.id,
-      variantes: produto.variantes.map((v) => ({
-        ...v,
-        foto: `https://fotos.exemplo.invalid/${v.id}.jpg`,
-        video: v.id === v1.id ? "https://videos.exemplo.invalid/v.mp4" : null,
-      })),
-    };
-    delete (legado as Partial<Produto>).midias;
-    const e = galeriaEfetiva(legado);
-    expect(e.fonte).toBe("legado");
-    expect(e.imagens[0]).toMatchObject({
-      id: `legado:${v2.id}`,
-      principal: true,
-      origem: "legado",
+  test("14. galeria efetiva por variante: cor a cor, principal de cada uma, capa = principal da 1ª cor com fotos", () => {
+    const [v1, v2] = [produto.variantes[0]!, produto.variantes[1]!];
+    const midia = (
+      id: string,
+      varianteId: string | null,
+      ordem: number,
+      tipo: "image" | "video" = "image",
+    ) => ({
+      id,
+      tipo,
+      chave: `products/${produto.id}/${id}`,
+      url: `https://midia.invalid/${id}`,
+      contentType: tipo === "image" ? "image/jpeg" : "video/mp4",
+      tamanho: 1,
+      nomeOriginal: null,
+      varianteId,
+      ordem,
+      criadoEm: "2026-11-19T00:00:00.000Z",
+      criadoPor: null,
     });
-    expect(e.video).toMatchObject({
-      origem: "legado",
-      url: "https://videos.exemplo.invalid/v.mp4",
-    });
-
     const comGaleria: Produto = {
-      ...legado,
-      midias: [
-        {
-          id: "m1",
-          tipo: "image",
-          chave: "k1",
-          url: "https://midia.invalid/k1",
-          contentType: "image/jpeg",
-          tamanho: 1,
-          nomeOriginal: "a.jpg",
-          origem: "upload",
-          varianteId: null,
-          ordem: 1,
-          criadoEm: "2026-11-19T00:00:00.000Z",
-          criadoPor: null,
-        },
-        {
-          id: "m0",
-          tipo: "image",
-          chave: "k0",
-          url: "https://midia.invalid/k0",
-          contentType: "image/jpeg",
-          tamanho: 1,
-          nomeOriginal: "b.jpg",
-          origem: "upload",
-          varianteId: null,
-          ordem: 0,
-          criadoEm: "2026-11-19T00:00:00.000Z",
-          criadoPor: null,
-        },
+      ...produto,
+      variantes: [
+        { ...v1, midiaPrincipalId: null },
+        { ...v2, midiaPrincipalId: "b2" },
       ],
-      midiaPrincipalId: null,
+      midias: [
+        midia("a1", v1.id, 1),
+        midia("a0", v1.id, 0),
+        midia("b1", v2.id, 0),
+        midia("b2", v2.id, 1),
+        midia("v", null, 0, "video"),
+      ],
     };
     const g = galeriaEfetiva(comGaleria);
-    expect(g.fonte).toBe("galeria");
-    expect(g.imagens.map((i) => i.id)).toEqual(["m0", "m1"]); // sem marcada: a primeira pela ordem
-    expect(g.video?.origem).toBe("legado"); // galeria sem vídeo: vídeo legado preservado
+    expect(g.imagens.map((i) => [i.id, i.cor, i.principal, i.capa])).toEqual([
+      ["a0", v1.cor, true, true],
+      ["a1", v1.cor, false, false],
+      ["b2", v2.cor, true, false],
+      ["b1", v2.cor, false, false],
+    ]);
+    expect(g.video?.id).toBe("v");
+    // Sem fotos na 1ª cor, a capa é a principal da 2ª.
+    const soSegunda: Produto = {
+      ...comGaleria,
+      midias: comGaleria.midias!.filter((m) => m.varianteId !== v1.id),
+    };
+    expect(galeriaEfetiva(soSegunda).imagens.find((i) => i.capa)?.id).toBe("b2");
   });
 
   test("15. limite de 10 imagens (envios pendentes contam vaga por 10 min)", async () => {
@@ -516,7 +512,7 @@ describe("galeria", () => {
     const decima1 = await enviarImagem(d, 11);
     if (decima1.estado !== "falhou") throw new Error();
     expect(decima1.falha).toMatchObject({ tipo: "conflito", etapa: "solicitacao" });
-    expect(decima1.falha.mensagem).toContain("Limite de 10 imagens");
+    expect(decima1.falha.mensagem).toContain("Limite de 10 imagens por variante");
 
     // Reserva: com 9 imagens, um envio solicitado e não confirmado ocupa a última vaga.
     produto.midias = produto.midias!.slice(0, 9);
@@ -525,12 +521,17 @@ describe("galeria", () => {
       contentType: "image/jpeg",
       kind: "image",
       size: 10,
+      varianteId: varianteA(),
     });
     const r = await enviarImagem(d, 12);
     if (r.estado !== "falhou") throw new Error();
     expect(r.falha.mensagem).toContain("ainda não confirmado");
     relogio += 601_000; // a URL da reserva venceu: a vaga volta
     expect((await enviarImagem(d, 13)).estado).toBe("confirmado");
+    // Fase 7 — o limite é POR VARIANTE: a outra cor continua recebendo fotos.
+    expect((await enviarImagem(d, 14, { varianteId: produto.variantes[1]!.id })).estado).toBe(
+      "confirmado",
+    );
   }, 60_000);
 
   test("16. limite de 1 vídeo", async () => {
@@ -555,7 +556,7 @@ describe("galeria", () => {
     expect(troca.estado).toBe("confirmado");
     if (troca.estado !== "confirmado") throw new Error();
     expect(troca.galeria.midias.map((m) => m.id)).toEqual([troca.uploadId, b.uploadId]);
-    expect(troca.galeria.midiaPrincipalId).toBe(troca.uploadId);
+    expect(principalDe(troca.galeria)).toBe(troca.uploadId);
     // Vídeo não substitui imagem.
     const errada = await envio.enviarMidia(
       { produtoId: produto.id, arquivo: mp4(), kind: "video", substituiMidiaId: b.uploadId },
@@ -565,24 +566,49 @@ describe("galeria", () => {
     expect(errada.falha).toMatchObject({ tipo: "arquivo_invalido", etapa: "solicitacao" });
   }, 60_000);
 
-  test("18. remoção: tira só a mídia; a principal passa à primeira imagem restante; 404 para inexistente", async () => {
+  test("18. remoção: tira só a mídia e exclui o arquivo; a principal passa à primeira restante; repetir é idempotente; 404 para inexistente", async () => {
     const d = deps();
     const a = await enviarImagem(d, 1);
     const b = await enviarImagem(d, 2);
     if (a.estado !== "confirmado" || b.estado !== "confirmado") throw new Error();
-    const g = await mock<{ midias: { id: string }[]; midiaPrincipalId: string | null }>(
+    const g = await mock<{
+      midias: { id: string }[];
+      variantes: { varianteId: string; midiaPrincipalId: string | null }[];
+      arquivoPendente: boolean;
+    }>("DELETE", `/produtos/${produto.id}/midias/${a.uploadId}`);
+    expect(g.midias.map((m) => m.id)).toEqual([b.uploadId]);
+    expect(principalDe(g)).toBe(b.uploadId);
+    expect(g.arquivoPendente).toBe(false);
+    expect(armazenamento.objetoMock(`products/${produto.id}/${a.uploadId}.jpg`)).toBeNull();
+    const repetida = await mock<{ arquivoPendente: boolean }>(
       "DELETE",
       `/produtos/${produto.id}/midias/${a.uploadId}`,
     );
-    expect(g.midias.map((m) => m.id)).toEqual([b.uploadId]);
-    expect(g.midiaPrincipalId).toBe(b.uploadId);
-    const nao = await mock("DELETE", `/produtos/${produto.id}/midias/${a.uploadId}`).catch(
+    expect(repetida.arquivoPendente).toBe(false);
+    const nao = await mock("DELETE", `/produtos/${produto.id}/midias/nao-existe`).catch(
       (e: unknown) => e,
     );
     expect(envio.classificarErroMidia(nao, "confirmacao").tipo).toBe("nao_encontrado");
   });
 
-  test("19. principal e ordenação (lista completa; vídeo não pode ser principal)", async () => {
+  test("18b. falha ao excluir o arquivo: a mídia sai da galeria com arquivoPendente=true; repetir o DELETE conclui", async () => {
+    const a = await enviarImagem(deps(), 1);
+    if (a.estado !== "confirmado") throw new Error();
+    armazenamento.simularFalhasDeMidia(["exclusao-503"]);
+    const g = await mock<{ midias: unknown[]; arquivoPendente: boolean }>(
+      "DELETE",
+      `/produtos/${produto.id}/midias/${a.uploadId}`,
+    );
+    expect(g.midias).toEqual([]);
+    expect(g.arquivoPendente).toBe(true);
+    const r = await mock<{ arquivoPendente: boolean }>(
+      "DELETE",
+      `/produtos/${produto.id}/midias/${a.uploadId}`,
+    );
+    expect(r.arquivoPendente).toBe(false);
+  });
+
+  test("19. principal e ordenação da galeria da variante (lista completa; vídeo não pode ser principal)", async () => {
     const d = deps();
     const ids: string[] = [];
     for (let n = 1; n <= 3; n += 1) {
@@ -592,20 +618,20 @@ describe("galeria", () => {
     }
     const v = await envio.enviarMidia({ produtoId: produto.id, arquivo: mp4(), kind: "video" }, d);
     if (v.estado !== "confirmado") throw new Error();
-    const principal = await mock<{ midiaPrincipalId: string }>(
-      "PUT",
-      `/produtos/${produto.id}/midias/principal`,
-      { midiaId: ids[2] },
-    );
-    expect(principal.midiaPrincipalId).toBe(ids[2]!);
-    const nova = [v.uploadId, ids[2]!, ids[0]!, ids[1]!];
+    const principal = await mock<{
+      variantes: { varianteId: string; midiaPrincipalId: string | null }[];
+    }>("PUT", `/produtos/${produto.id}/midias/principal`, { midiaId: ids[2] });
+    expect(principalDe(principal)).toBe(ids[2]!);
+    // Fase 7 — a ordem é da galeria da variante (só as imagens dela; o vídeo fica fora).
+    const nova = [ids[2]!, ids[0]!, ids[1]!];
     const ordenada = await mock<{ midias: { id: string }[] }>(
       "PUT",
       `/produtos/${produto.id}/midias/ordem`,
-      { midiaIds: nova },
+      { varianteId: varianteA(), midiaIds: nova },
     );
-    expect(ordenada.midias.map((m) => m.id)).toEqual(nova);
+    expect(ordenada.midias.map((m) => m.id)).toEqual([...nova, v.uploadId]);
     const incompleta = await mock("PUT", `/produtos/${produto.id}/midias/ordem`, {
+      varianteId: varianteA(),
       midiaIds: nova.slice(1),
     }).catch((e: unknown) => e);
     expect(envio.classificarErroMidia(incompleta, "reconciliacao").tipo).toBe("arquivo_invalido");
@@ -653,36 +679,44 @@ describe("galeriaApi (apiClient real, fetch falso)", () => {
       });
       return (
         respostas.shift() ??
-        new Response(JSON.stringify({ data: { midias: [], midiaPrincipalId: null } }), {
-          status: 200,
-        })
+        new Response(
+          JSON.stringify({ data: { midias: [], variantes: [], arquivoPendente: false } }),
+          {
+            status: 200,
+          },
+        )
       );
     }) as typeof fetch;
     try {
       const P = "prod-1";
       await galeriaApi.listar(P);
       await galeriaApi.definirPrincipal(P, "m1");
-      await galeriaApi.reordenar(P, ["m2", "m1"]);
-      await galeriaApi.associarVariante(P, "m1", null);
+      await galeriaApi.reordenar(P, "var-1", ["m2", "m1"]);
       await galeriaApi.remover(P, "m1");
       await galeriaApi.solicitarUpload(P, {
         fileName: "a.jpg",
         contentType: "image/jpeg",
         kind: "image",
         size: 10,
+        varianteId: "var-1",
       });
       await galeriaApi.confirmarUpload(P, "upl-1", { principal: true });
       const base = "http://api.ficticia.invalid/api/v1/produtos/prod-1/midias";
       expect(pedidos.map((p) => [p.metodo, p.url, p.corpo])).toEqual([
         ["GET", base, null],
         ["PUT", `${base}/principal`, { midiaId: "m1" }],
-        ["PUT", `${base}/ordem`, { midiaIds: ["m2", "m1"] }],
-        ["PATCH", `${base}/m1`, { varianteId: null }],
+        ["PUT", `${base}/ordem`, { varianteId: "var-1", midiaIds: ["m2", "m1"] }],
         ["DELETE", `${base}/m1`, null],
         [
           "POST",
           `${base}/uploads`,
-          { fileName: "a.jpg", contentType: "image/jpeg", kind: "image", size: 10 },
+          {
+            fileName: "a.jpg",
+            contentType: "image/jpeg",
+            kind: "image",
+            size: 10,
+            varianteId: "var-1",
+          },
         ],
         ["POST", `${base}/uploads/upl-1/confirmacao`, { principal: true }],
       ]);

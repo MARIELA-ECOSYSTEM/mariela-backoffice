@@ -89,7 +89,6 @@ function novoProduto() {
     ehPromocao: false,
     precoPromocional: null,
     quantidadeTotal: 5,
-    fotoPrincipalVarianteId: null,
     estoqueZeradoEm: null,
     variantes: [
       {

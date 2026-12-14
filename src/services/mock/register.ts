@@ -10,7 +10,6 @@ import { registerVendasMocks } from "./vendas.mock";
 import { registerCaixasMocks } from "./caixas.mock";
 import { registerRelatoriosMocks } from "./relatorios.mock";
 import { registerDashboardMocks } from "./dashboard.mock";
-import { registerMediaMocks } from "./media.mock";
 import { registerGaleriaMocks } from "./galeria.mock";
 
 let registrado = false;
@@ -40,6 +39,5 @@ export function registrarMocks(): void {
   registerCaixasMocks();
   registerRelatoriosMocks();
   registerDashboardMocks();
-  registerMediaMocks();
   registerGaleriaMocks();
 }

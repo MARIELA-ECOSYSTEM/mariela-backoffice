@@ -2,7 +2,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { produtosApi } from "@/services/api/produtos.api";
 import { dashboardKeys } from "@/hooks/use-dashboard";
 import type {
-  FotoPrincipalRequest,
   NovidadeRequest,
   Produto,
   ProdutoFiltros,
@@ -77,14 +76,6 @@ export function useDefinirNovidade(id: string) {
   const invalidar = useInvalidarProdutos();
   return useMutation({
     mutationFn: (payload: NovidadeRequest) => produtosApi.definirNovidade(id, payload),
-    onSuccess: () => invalidar(id),
-  });
-}
-
-export function useDefinirFotoPrincipal(id: string) {
-  const invalidar = useInvalidarProdutos();
-  return useMutation({
-    mutationFn: (payload: FotoPrincipalRequest) => produtosApi.definirFotoPrincipal(id, payload),
     onSuccess: () => invalidar(id),
   });
 }

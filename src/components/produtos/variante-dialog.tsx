@@ -54,24 +54,18 @@ export function VarianteDialog({
 
   const form = useForm<VarianteFormValues>({
     resolver: zodResolver(varianteSchema),
-    defaultValues: { cor: "", foto: "", video: "" },
+    defaultValues: { cor: "" },
   });
 
   useEffect(() => {
     if (!open) return;
-    form.reset({
-      cor: variante?.cor ?? "",
-      foto: variante?.foto ?? "",
-      video: variante?.video ?? "",
-    });
+    form.reset({ cor: variante?.cor ?? "" });
   }, [open, variante, form]);
 
   async function onSubmit(values: VarianteFormValues) {
     const payload = {
       // O código é gerado pelo backend a partir do código do produto + cor.
       cor: values.cor,
-      foto: values.foto || null,
-      video: values.video || null,
     };
     try {
       if (variante) await atualizar.mutateAsync({ varianteId: variante.id, payload });
@@ -102,7 +96,8 @@ export function VarianteDialog({
             {editando ? "Editar variante" : "Adicionar variante"}
           </DialogTitle>
           <DialogDescription>
-            Cada variante representa uma cor do produto. Os tamanhos são adicionados em seguida.
+            Cada variante representa uma cor do produto, com a sua própria galeria de fotos. Os
+            tamanhos são adicionados em seguida.
           </DialogDescription>
         </DialogHeader>
 
@@ -142,13 +137,9 @@ export function VarianteDialog({
             </Select>
           </Field>
 
-          <Field id="foto" label="Foto (URL)" erro={form.formState.errors.foto?.message}>
-            <Input id="foto" placeholder="https://..." {...form.register("foto")} />
-          </Field>
-
-          <Field id="video" label="Vídeo (URL)" erro={form.formState.errors.video?.message}>
-            <Input id="video" placeholder="https://..." {...form.register("video")} />
-          </Field>
+          <p className="text-xs text-muted-foreground">
+            As fotos desta cor são enviadas na galeria da cor, na edição do produto.
+          </p>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

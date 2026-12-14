@@ -9,8 +9,11 @@ export interface Variante {
   codVariante: string;
   cor: string;
   quantidadeVariante: number;
-  foto: string | null;
-  video: string | null;
+  /**
+   * Fase 7 — `id` da imagem principal da galeria DESTA variante (ou `null`: vale a primeira pela ordem). As imagens
+   * ficam em `Produto.midias` com `varianteId`; os antigos `foto`/`video` da variante não existem mais.
+   */
+  midiaPrincipalId: string | null;
   tamanhos: TamanhoVariante[];
 }
 
@@ -21,8 +24,6 @@ export interface CriarVarianteRequest {
    */
   codVariante?: string | undefined;
   cor: string;
-  foto?: string | null;
-  video?: string | null;
 }
 
 export type AtualizarVarianteRequest = CriarVarianteRequest;

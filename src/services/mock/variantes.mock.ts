@@ -60,8 +60,7 @@ export function registerVariantesMocks(): void {
       codVariante: formatarCodigoVariante(produto.codProduto, payload.cor.trim()),
       cor: payload.cor.trim(),
       quantidadeVariante: 0,
-      foto: payload.foto?.trim() || null,
-      video: payload.video?.trim() || null,
+      midiaPrincipalId: null,
       tamanhos: [],
     };
     produto.variantes.push(variante);
@@ -77,8 +76,6 @@ export function registerVariantesMocks(): void {
     // codVariante é imutável após a criação (decisão de negócio já aprovada no
     // backend): editar a cor NÃO recalcula o código, só o registro de exibição.
     variante.cor = payload.cor.trim();
-    variante.foto = payload.foto?.trim() || null;
-    variante.video = payload.video?.trim() || null;
     recalcularProduto(produto);
     return { data: clonar(variante) };
   });
@@ -87,6 +84,20 @@ export function registerVariantesMocks(): void {
     const produto = encontrarProduto(params["id"]!);
     const index = produto.variantes.findIndex((v) => v.id === params["varianteId"]);
     if (index < 0) throw ApiError.notFound("Variante não encontrada.");
+    // Fase 7 — mesma regra do backend: variante com fotos na galeria não é removida (422).
+    const fotos = (produto.midias ?? []).filter(
+      (m) => m.varianteId === params["varianteId"],
+    ).length;
+    if (fotos > 0) {
+      throw new ApiError({
+        statusCode: 422,
+        code: "VALIDATION_ERROR",
+        message: `Esta variante ainda tem ${fotos} foto(s) na galeria. Remova as fotos da variante antes de removê-la.`,
+        errors: [
+          { field: "varianteId", message: "Remova as fotos da variante antes de removê-la." },
+        ],
+      });
+    }
     produto.variantes.splice(index, 1);
     recalcularProduto(produto);
     return { data: clonar(produto) };

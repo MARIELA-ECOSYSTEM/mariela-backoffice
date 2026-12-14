@@ -73,7 +73,7 @@ function EditarProdutoPage() {
                 em andamento segue no produto de ORIGEM (galeria e pendências dele). */}
             <Card className="shadow-card">
               <CardHeader>
-                <CardTitle className="font-display text-xl">Fotos</CardTitle>
+                <CardTitle className="font-display text-xl">Fotos por cor</CardTitle>
               </CardHeader>
               <CardContent>
                 <GaleriaFotosProduto key={produto.id} produto={produto} />

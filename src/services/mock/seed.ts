@@ -1,5 +1,6 @@
 import type { FormaPagamento } from "@/utils/forma-pagamento";
 import type { Produto } from "@/types/produto";
+import type { MidiaProduto } from "@/types/media";
 import type { Variante } from "@/types/variante";
 import type { Configuracoes } from "@/types/configuracoes";
 import type { Cliente } from "@/types/cliente";
@@ -59,8 +60,8 @@ function iso(diasAtras: number): string {
 
 interface VarianteSeed {
   cor: string;
-  /** Foto da variante (uma por cor). O card monta a galeria com todas elas. */
-  foto?: string;
+  /** Foto de demonstração da cor: vira a primeira imagem da galeria da variante (Fase 7). */
+  fotoDemonstracao?: string;
   tamanhos: [string, number][];
 }
 
@@ -97,7 +98,7 @@ const SEEDS: ProdutoSeed[] = [
     variantes: [
       {
         cor: "Preto",
-        foto: vestido1,
+        fotoDemonstracao: vestido1,
         tamanhos: [
           ["P", 4],
           ["M", 6],
@@ -106,7 +107,7 @@ const SEEDS: ProdutoSeed[] = [
       },
       {
         cor: "Terracota",
-        foto: vestido2,
+        fotoDemonstracao: vestido2,
         tamanhos: [
           ["P", 2],
           ["M", 5],
@@ -136,7 +137,7 @@ const SEEDS: ProdutoSeed[] = [
     variantes: [
       {
         cor: "Rosé",
-        foto: blusa1,
+        fotoDemonstracao: blusa1,
         tamanhos: [
           ["PP", 5],
           ["P", 8],
@@ -173,7 +174,7 @@ const SEEDS: ProdutoSeed[] = [
       },
       {
         cor: "Bege",
-        foto: calca1,
+        fotoDemonstracao: calca1,
         tamanhos: [
           ["36", 1],
           ["38", 2],
@@ -487,12 +488,31 @@ export function seedProdutos(): Produto[] {
         codVariante: formatarCodigoVariante(seed.cod, variante.cor),
         cor: variante.cor,
         quantidadeVariante: tamanhos.reduce((total, t) => total + t.quantidade, 0),
-        foto: variante.foto ?? null,
-        video: null,
+        midiaPrincipalId: null,
         tamanhos,
       };
     });
 
+    // Fase 7 — a foto de demonstração de cada cor entra na GALERIA da variante (as variantes não têm mais `foto`).
+    const midias: MidiaProduto[] = seed.variantes.flatMap((variante, indexVariante) =>
+      variante.fotoDemonstracao
+        ? [
+            {
+              id: `seed_${indexProduto + 1}_${indexVariante + 1}`,
+              tipo: "image" as const,
+              chave: `products/prd_${String(indexProduto + 1).padStart(3, "0")}/seed_${indexVariante + 1}.jpg`,
+              url: variante.fotoDemonstracao,
+              contentType: "image/jpeg",
+              tamanho: 1,
+              nomeOriginal: null,
+              varianteId: variantes[indexVariante]!.id,
+              ordem: 0,
+              criadoEm: iso(seed.criadoDiasAtras),
+              criadoPor: null,
+            },
+          ]
+        : [],
+    );
     const quantidadeTotal = variantes.reduce((total, v) => total + v.quantidadeVariante, 0);
     const precoVigente =
       seed.promocao && seed.precoPromocional ? seed.precoPromocional : seed.venda;
@@ -513,9 +533,9 @@ export function seedProdutos(): Produto[] {
       ehPromocao: seed.promocao ?? false,
       precoPromocional: seed.precoPromocional ?? null,
       quantidadeTotal,
-      fotoPrincipalVarianteId: null,
       estoqueZeradoEm: quantidadeTotal === 0 ? iso(Math.min(seed.criadoDiasAtras, 10)) : null,
       variantes,
+      midias,
       criadoEm: iso(seed.criadoDiasAtras),
       atualizadoEm: iso(Math.max(0, seed.criadoDiasAtras - 1)),
     } satisfies Produto;

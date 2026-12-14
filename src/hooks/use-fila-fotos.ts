@@ -25,7 +25,7 @@ import {
 } from "@/components/produtos/fotos/fila-fotos";
 
 /**
- * Fase 22.8.9.9.4 (M3) — fila de fotos de UM produto: seleção (com pré-visualização `blob:`), envio sequencial pelo
+ * Fase 22.8.9.9.4 (M3) — fila de fotos de UM produto (Fase 7: e de UMA variante — cada galeria de cor tem a sua fila): seleção (com pré-visualização `blob:`), envio sequencial pelo
  * fluxo M2 (`enviarMidia`: solicitação → PUT direto → confirmação com registro durável) e estado por item.
  *
  * - Nada é "concluído" antes da confirmação do backend; uma foto que falha não afeta as outras.
@@ -44,6 +44,8 @@ export interface OpcoesFilaFotos {
   imagensNaGaleria: number;
   /** Fase 22.8.9.9.9 (M4.1) — produto dono da fila (ausente só no cadastro, antes de o produto existir). */
   produtoId?: string | null;
+  /** Fase 7 — variante DONA das fotos desta fila (obrigatória para imagem; ausente para o vídeo do produto). */
+  varianteId?: string | null;
   deps?: DependenciasEnvio;
   criarUrl?: (arquivo: File) => string;
   liberarUrl?: (url: string) => void;
@@ -66,6 +68,7 @@ export function useFilaFotos({
   imagensNaGaleria,
   kind = "image",
   produtoId: dono = null,
+  varianteId = null,
   deps = dependenciasEnvioPadrao,
   criarUrl = (a) => URL.createObjectURL(a),
   liberarUrl = (u) => URL.revokeObjectURL(u),
@@ -219,6 +222,7 @@ export function useFilaFotos({
               produtoId,
               arquivo: item.arquivo,
               kind,
+              ...(kind === "image" && varianteId ? { varianteId } : {}),
               ...(item.substituiMidiaId ? { substituiMidiaId: item.substituiMidiaId } : {}),
               onEtapa: (etapa) =>
                 atualizar(item.id, {
@@ -245,7 +249,7 @@ export function useFilaFotos({
         processandoRef.current = false;
       }
     },
-    [atualizar, aplicarResultado, deps, kind],
+    [atualizar, aplicarResultado, deps, kind, varianteId],
   );
 
   /** Falhou antes de confirmar: volta para `aguardando` (novo envio completo, nova autorização). */

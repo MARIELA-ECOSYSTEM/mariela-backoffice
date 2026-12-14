@@ -345,9 +345,9 @@ export interface ParametrosEnvio {
   produtoId: string;
   arquivo: Blob & ArquivoParaEnvio;
   kind: TipoMidia;
-  /** Só imagem. */
+  /** Só imagem: torna a nova imagem a principal da sua variante. */
   principal?: boolean;
-  /** Só imagem. */
+  /** Fase 7 — variante DONA da imagem: obrigatória para imagem (vai na SOLICITAÇÃO), ausente para vídeo. */
   varianteId?: string;
   /** Mídia ATIVA do mesmo tipo a substituir. */
   substituiMidiaId?: string;
@@ -412,8 +412,8 @@ export function validarArquivoLocal(arquivo: ArquivoParaEnvio, kind: TipoMidia):
 }
 
 function corpoDaConfirmacao(p: ParametrosEnvio): ConfirmarUploadPayload {
+  // Fase 7 — a variante NÃO vai na confirmação: ela foi fixada na solicitação (o backend recusa o campo aqui).
   return {
-    ...(p.varianteId ? { varianteId: p.varianteId } : {}),
     ...(p.principal ? { principal: true } : {}),
     ...(p.substituiMidiaId ? { substituiMidiaId: p.substituiMidiaId } : {}),
   };
@@ -489,6 +489,7 @@ export async function enviarMidia(
         contentType: p.arquivo.type,
         kind: p.kind,
         size: p.arquivo.size,
+        ...(p.varianteId ? { varianteId: p.varianteId } : {}),
         ...(p.substituiMidiaId ? { substituiMidiaId: p.substituiMidiaId } : {}),
       });
     } catch (erro) {

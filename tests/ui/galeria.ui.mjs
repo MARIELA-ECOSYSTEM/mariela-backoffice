@@ -43,6 +43,19 @@ async function esperarAte(condicao, descricao, timeout = 15_000) {
 
 // ─── Backend falso ─────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** Fase 7 — todo produto fictício nasce com a variante "Preto" (`var-<id>`), dona das imagens. */
+function varianteBase(produtoId, extra = {}) {
+  return {
+    id: `var-${produtoId}`,
+    codVariante: `PRD-${produtoId}-PRETO`,
+    cor: "Preto",
+    quantidadeVariante: 0,
+    midiaPrincipalId: null,
+    tamanhos: [],
+    ...extra,
+  };
+}
+
 function produtoBase(id, extra = {}) {
   return {
     id,
@@ -60,16 +73,15 @@ function produtoBase(id, extra = {}) {
     ehPromocao: false,
     precoPromocional: null,
     quantidadeTotal: 0,
-    fotoPrincipalVarianteId: null,
     estoqueZeradoEm: null,
-    variantes: [],
+    variantes: [varianteBase(id)],
     criadoEm: "2026-11-19T10:00:00.000Z",
     atualizadoEm: "2026-11-19T10:00:00.000Z",
     ...extra,
   };
 }
 
-function midiaImagem(produtoId, id, ordem) {
+function midiaImagem(produtoId, id, ordem, varianteId = `var-${produtoId}`) {
   return {
     id,
     tipo: "image",
@@ -78,15 +90,14 @@ function midiaImagem(produtoId, id, ordem) {
     contentType: "image/jpeg",
     tamanho: 1024,
     nomeOriginal: `${id}.jpg`,
-    origem: "upload",
-    varianteId: null,
+    varianteId,
     ordem,
     criadoEm: "2026-11-19T10:00:00.000Z",
     criadoPor: "usr-ficticio",
   };
 }
 
-/** Fase 22.8.9.9.6 (M4) — vídeo da galeria (fictício). */
+/** Vídeo do produto (fictício): nunca tem variante. */
 function midiaVideo(produtoId, id, ordem) {
   return {
     ...midiaImagem(produtoId, id, ordem),
@@ -95,6 +106,7 @@ function midiaVideo(produtoId, id, ordem) {
     url: `https://midia.ficticia.test/products/${produtoId}/${id}.mp4`,
     contentType: "video/mp4",
     nomeOriginal: `${id}.mp4`,
+    varianteId: null,
   };
 }
 
@@ -116,22 +128,54 @@ function criarBackend() {
   const travas = { put: null, confirmar: null, principal: null, solicitar: null };
   let seq = 0;
 
+  /** `principais`: varianteId → id da imagem marcada como principal. */
   function galeria(pid) {
-    if (!galerias.has(pid)) galerias.set(pid, { midias: [], midiaPrincipalId: null });
+    if (!galerias.has(pid)) galerias.set(pid, { midias: [], principais: new Map() });
     return galerias.get(pid);
+  }
+  const variantesDe = (pid) => produtos.get(pid)?.variantes ?? [varianteBase(pid)];
+  const imagensDe = (g, vid) =>
+    g.midias
+      .filter((m) => m.tipo === "image" && m.varianteId === vid)
+      .sort((a, b) => a.ordem - b.ordem);
+  function principalDe(g, vid) {
+    const imgs = imagensDe(g, vid);
+    return (imgs.find((m) => m.id === g.principais.get(vid)) ?? imgs[0])?.id ?? null;
   }
   function resposta(pid) {
     const g = galeria(pid);
-    const midias = [...g.midias].sort((a, b) => a.ordem - b.ordem);
-    const imgs = midias.filter((m) => m.tipo === "image");
-    const marcada = imgs.find((m) => m.id === g.midiaPrincipalId);
-    return { midias, midiaPrincipalId: (marcada ?? imgs[0])?.id ?? null };
+    const variantes = variantesDe(pid);
+    const midias = [
+      ...variantes.flatMap((v) => imagensDe(g, v.id)),
+      ...g.midias.filter((m) => m.tipo === "video"),
+    ];
+    return {
+      midias,
+      variantes: variantes.map((v) => ({
+        varianteId: v.id,
+        midiaPrincipalId: principalDe(g, v.id),
+      })),
+    };
+  }
+  /** Produto como a API devolve: `midias` e a principal gravada em cada variante. */
+  function produtoComGaleria(pid) {
+    const p = produtos.get(pid);
+    const g = galeria(pid);
+    return {
+      ...p,
+      midias: resposta(pid).midias,
+      variantes: p.variantes.map((v) => ({
+        ...v,
+        midiaPrincipalId: g.principais.get(v.id) ?? null,
+      })),
+    };
   }
   function semear(pid, n, extra = {}, { video = false } = {}) {
     produtos.set(pid, produtoBase(pid, extra));
     const g = galeria(pid);
-    for (let i = 0; i < n; i += 1) g.midias.push(midiaImagem(pid, `${pid}-m${i + 1}`, i));
-    if (video) g.midias.push(midiaVideo(pid, `${pid}-v1`, n));
+    const vid = produtos.get(pid).variantes[0]?.id;
+    for (let i = 0; i < n; i += 1) g.midias.push(midiaImagem(pid, `${pid}-m${i + 1}`, i, vid));
+    if (video) g.midias.push(midiaVideo(pid, `${pid}-v1`, 0));
   }
 
   const json = (route, status, corpo, headers = {}) =>
@@ -233,7 +277,7 @@ function criarBackend() {
           loja: {},
           categorias: ["Vestidos", "Blusas"],
           tamanhos: ["P", "M"],
-          cores: ["Preto"],
+          cores: ["Preto", "Vinho"],
           atualizadoEm: "2026-11-19T10:00:00.000Z",
         },
       });
@@ -248,21 +292,21 @@ function criarBackend() {
           categoria: corpo.categoria,
           precoCusto: corpo.precoCusto,
           precoVenda: corpo.precoVenda,
+          variantes: [],
         }),
       );
-      return json(route, 201, { data: { ...produtos.get(id), ...resposta(id) } });
+      return json(route, 201, { data: produtoComGaleria(id) });
     }
     let m = caminho.match(/^\/produtos\/([^/]+)$/);
     if (m && metodo === "GET") {
-      const p = produtos.get(m[1]);
-      return p
-        ? json(route, 200, { data: { ...p, ...resposta(m[1]) } })
+      return produtos.has(m[1])
+        ? json(route, 200, { data: produtoComGaleria(m[1]) })
         : erro(route, 404, "NOT_FOUND", "Produto não encontrado.");
     }
     if (m && metodo === "PUT") {
       const p = { ...produtos.get(m[1]), ...corpo, atualizadoEm: new Date().toISOString() };
       produtos.set(m[1], p);
-      return json(route, 200, { data: { ...p, ...resposta(m[1]) } });
+      return json(route, 200, { data: produtoComGaleria(m[1]) });
     }
     m = caminho.match(/^\/produtos\/([^/]+)\/midias\/uploads$/);
     if (m && metodo === "POST") {
@@ -271,10 +315,27 @@ function criarBackend() {
       const pid = m[1];
       const g = galeria(pid);
       const kind = corpo.kind === "video" ? "video" : "image";
+      const varianteId = kind === "image" ? (corpo.varianteId ?? null) : null;
+      if (kind === "image" && !variantesDe(pid).some((v) => v.id === varianteId)) {
+        return json(route, 400, {
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: "Variante não encontrada neste produto.",
+          errors: [{ field: "varianteId", message: "Variante não encontrada neste produto." }],
+        });
+      }
       const limite = kind === "video" ? 1 : 10;
-      const atuais = g.midias.filter((x) => x.tipo === kind).length;
+      const atuais =
+        kind === "video"
+          ? g.midias.filter((x) => x.tipo === "video").length
+          : imagensDe(g, varianteId).length;
       const reservas = [...uploads.values()].filter(
-        (u) => u.produtoId === pid && u.kind === kind && !u.confirmado && !u.substitui,
+        (u) =>
+          u.produtoId === pid &&
+          u.kind === kind &&
+          u.varianteId === varianteId &&
+          !u.confirmado &&
+          !u.substitui,
       ).length;
       if (!corpo.substituiMidiaId && atuais + reservas >= limite) {
         return erro(
@@ -283,13 +344,14 @@ function criarBackend() {
           "CONFLICT",
           kind === "video"
             ? "Limite de 1 vídeo por produto atingido."
-            : "Limite de 10 imagens por produto atingido.",
+            : "Limite de 10 imagens por variante atingido.",
         );
       }
       const uploadId = `upl-${(seq += 1)}`;
       uploads.set(uploadId, {
         produtoId: pid,
         kind,
+        varianteId,
         contentType: corpo.contentType,
         size: corpo.size,
         substitui: corpo.substituiMidiaId ?? null,
@@ -325,7 +387,11 @@ function criarBackend() {
           "VALIDATION_ERROR",
           "O arquivo não foi encontrado no armazenamento.",
         );
-      let ordem = g.midias.reduce((a, x) => Math.max(a, x.ordem + 1), 0);
+      const doEscopo =
+        u.kind === "video"
+          ? g.midias.filter((x) => x.tipo === "video")
+          : imagensDe(g, u.varianteId);
+      let ordem = doEscopo.reduce((a, x) => Math.max(a, x.ordem + 1), 0);
       if (u.substitui) {
         const antiga = g.midias.find((x) => x.id === u.substitui);
         if (!antiga)
@@ -336,11 +402,15 @@ function criarBackend() {
             "A mídia a ser substituída não está mais na galeria.",
           );
         ordem = antiga.ordem;
-        if (g.midiaPrincipalId === antiga.id) g.midiaPrincipalId = uploadId;
+        if (u.varianteId && g.principais.get(u.varianteId) === antiga.id)
+          g.principais.set(u.varianteId, uploadId);
         g.midias = g.midias.filter((x) => x.id !== antiga.id);
       }
+      if (corpo?.principal && u.varianteId) g.principais.set(u.varianteId, uploadId);
       const nova =
-        u.kind === "video" ? midiaVideo(pid, uploadId, ordem) : midiaImagem(pid, uploadId, ordem);
+        u.kind === "video"
+          ? midiaVideo(pid, uploadId, ordem)
+          : midiaImagem(pid, uploadId, ordem, u.varianteId);
       g.midias.push(nova);
       u.confirmado = true;
       const c = comportamentos.confirmar[0];
@@ -356,23 +426,29 @@ function criarBackend() {
     if (m && metodo === "PUT") {
       if (travas.principal) await travas.principal;
       if (await aplicarComportamento(route, comportamentos.principal)) return;
-      galeria(m[1]).midiaPrincipalId = corpo.midiaId;
+      const g = galeria(m[1]);
+      const midia = g.midias.find((x) => x.id === corpo.midiaId);
+      if (midia?.varianteId) g.principais.set(midia.varianteId, midia.id);
       return json(route, 200, { data: resposta(m[1]) });
     }
     m = caminho.match(/^\/produtos\/([^/]+)\/midias\/ordem$/);
     if (m && metodo === "PUT") {
       if (await aplicarComportamento(route, comportamentos.ordem)) return;
       const g = galeria(m[1]);
-      g.midias = g.midias.map((x) => ({ ...x, ordem: corpo.midiaIds.indexOf(x.id) }));
+      g.midias = g.midias.map((x) =>
+        x.varianteId === corpo.varianteId ? { ...x, ordem: corpo.midiaIds.indexOf(x.id) } : x,
+      );
       return json(route, 200, { data: resposta(m[1]) });
     }
     m = caminho.match(/^\/produtos\/([^/]+)\/midias\/([^/]+)$/);
     if (m && metodo === "DELETE") {
       if (await aplicarComportamento(route, comportamentos.remover)) return;
       const g = galeria(m[1]);
+      const midia = g.midias.find((x) => x.id === m[2]);
       g.midias = g.midias.filter((x) => x.id !== m[2]);
-      if (g.midiaPrincipalId === m[2]) g.midiaPrincipalId = null;
-      return json(route, 200, { data: resposta(m[1]) });
+      if (midia?.varianteId && g.principais.get(midia.varianteId) === m[2])
+        g.principais.delete(midia.varianteId);
+      return json(route, 200, { data: { ...resposta(m[1]), arquivoPendente: false } });
     }
     return json(route, 200, { data: [] });
   }
@@ -546,7 +622,7 @@ async function novaSessao({ registrosConfirmacao = {} } = {}) {
     },
     async abrirEdicao(id) {
       await pagina.goto(`${BASE}/produtos/${id}/editar`);
-      await pagina.getByText("Fotos", { exact: true }).first().waitFor({ timeout: 60_000 });
+      await pagina.getByText("Fotos por cor", { exact: true }).first().waitFor({ timeout: 60_000 });
       await pagina.getByLabel("Galeria de fotos do produto").waitFor({ timeout: 60_000 });
     },
     async encerrar() {
@@ -560,7 +636,10 @@ async function novaSessao({ registrosConfirmacao = {} } = {}) {
 
 const entrada = (p) => p.getByTestId("entrada-fotos");
 const itens = (p) => p.getByLabel("Fila de envio").locator("li");
-const cartoes = (p) => p.getByLabel("Fotos da galeria").locator("li");
+/** Fase 7 — cartões da galeria da cor "Preto" (a variante padrão do produto fictício). */
+const cartoes = (p) =>
+  // `includeHidden`: com o diálogo de confirmação aberto o resto da página fica aria-hidden, e a lista continua lá.
+  p.getByRole("list", { name: "Fotos de Preto", exact: true, includeHidden: true }).locator("li");
 const idsNaGaleria = (p) =>
   cartoes(p).evaluateAll((els) => els.map((e) => e.getAttribute("data-midia-id")));
 const esperarTexto = (p, t, timeout = 15_000) => p.getByText(t).first().waitFor({ timeout });
@@ -617,7 +696,7 @@ describe("seleção e pré-visualização", () => {
     const s = await novaSessao();
     s.backend.semear("prod-a", 8);
     await s.abrirEdicao("prod-a");
-    await esperarTexto(s.pagina, "8 de 10 fotos na galeria");
+    await esperarTexto(s.pagina, "8 de 10 fotos de Preto");
     const grande = Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]);
     await entrada(s.pagina).setInputFiles([
       arquivo("anim.gif", "image/gif"),
@@ -740,7 +819,7 @@ describe("gerenciamento da galeria", () => {
     );
     s.backend.travas.principal = null;
     soltar();
-    await esperarTexto(s.pagina, "Foto principal atualizada.");
+    await esperarTexto(s.pagina, "Foto principal de Preto atualizada.");
     assert.equal(await s.pagina.getByLabel("Foto 3 de 3 (principal)").count(), 1);
     await s.encerrar();
   });
@@ -760,7 +839,7 @@ describe("gerenciamento da galeria", () => {
       s.backend.chamadas
         .filter(([m, c]) => m === "PUT" && c.endsWith("/ordem"))
         .map(([, , b]) => b),
-      [{ midiaIds: ["prod-a-m2", "prod-a-m1", "prod-a-m3"] }],
+      [{ varianteId: "var-prod-a", midiaIds: ["prod-a-m2", "prod-a-m1", "prod-a-m3"] }],
     );
 
     s.backend.comportamentos.ordem.push({
@@ -790,7 +869,7 @@ describe("gerenciamento da galeria", () => {
     const s = await novaSessao();
     s.backend.semear("prod-a", 10);
     await s.abrirEdicao("prod-a");
-    await esperarTexto(s.pagina, "10 de 10 fotos na galeria");
+    await esperarTexto(s.pagina, "10 de 10 fotos de Preto");
     let soltar;
     s.backend.travas.confirmar = new Promise((r) => (soltar = r));
     await s.pagina.getByTestId("substituir-prod-a-m1").setInputFiles([arquivo("nova.jpg")]);
@@ -841,7 +920,7 @@ describe("gerenciamento da galeria", () => {
     await esperarTexto(s.pagina, "Falha fictícia ao remover.");
     assert.equal(await cartoes(s.pagina).count(), 3, "a foto sumiu apesar da falha");
     await s.pagina.getByRole("alertdialog").getByRole("button", { name: "Remover" }).click();
-    await esperarTexto(s.pagina, "Foto removida da galeria.");
+    await esperarTexto(s.pagina, "Foto removida.");
     await esperarAte(async () => (await cartoes(s.pagina).count()) === 2, "2 fotos");
     assert.deepEqual(await idsNaGaleria(s.pagina), ["prod-a-m1", "prod-a-m3"]);
     await s.encerrar();
@@ -851,99 +930,64 @@ describe("gerenciamento da galeria", () => {
 // ─── Compatibilidade, cadastro e edição ─────────────────────────────────────────────────────────────────────────────
 
 describe("compatibilidade, cadastro e edição", () => {
-  test("20. produto com URLs antigas: continuam exibidas (edição e detalhe), sem conversão nem exclusão", async () => {
+  test("20. Fase 7 — duas cores: galerias independentes (envio com a variante certa, principal e contagem por cor); detalhe mostra a cor de cada foto", async () => {
     const s = await novaSessao();
-    s.backend.semear("prod-legado", 0, {
-      fotoPrincipalVarianteId: "var-2",
+    s.backend.semear("prod-cores", 2, {
       variantes: [
-        {
-          id: "var-1",
-          cor: "Preto",
-          corNormalizada: "preto",
-          codVariante: "V1",
-          quantidadeVariante: 0,
-          foto: "https://fotos.antigas.test/preto.jpg",
-          video: null,
-          tamanhos: [],
-        },
-        {
-          id: "var-2",
-          cor: "Vinho",
-          corNormalizada: "vinho",
-          codVariante: "V2",
-          quantidadeVariante: 0,
-          foto: "https://fotos.antigas.test/vinho.jpg",
-          video: null,
-          tamanhos: [],
-        },
+        varianteBase("prod-cores"),
+        varianteBase("prod-cores", { id: "var-vinho", cor: "Vinho", codVariante: "V-VINHO" }),
       ],
     });
-    await s.abrirEdicao("prod-legado");
-    await esperarTexto(s.pagina, "Fotos antigas (URLs cadastradas nas variantes)");
-    await esperarTexto(s.pagina, "Continuam valendo enquanto a galeria não tiver fotos");
-    assert.equal(await s.pagina.getByLabel("Fotos antigas das variantes").locator("li").count(), 2);
-    await esperarTexto(s.pagina, "A galeria ainda não tem fotos.");
-    await s.pagina.goto(`${BASE}/produtos/prod-legado`);
-    await esperarTexto(s.pagina, "Fotos antigas, cadastradas nas variantes.");
-    await s.pagina.getByRole("button", { name: "Ver foto Vinho" }).waitFor();
-    assert.equal(
-      s.backend.contar("PUT", /produtos\/prod-legado$/),
-      0,
-      "nada pode ser alterado no produto legado",
+    await s.abrirEdicao("prod-cores");
+    const vinho = s.pagina.getByRole("region", { name: "Fotos da cor Vinho" });
+    await vinho.getByText("Vinho ainda não tem fotos.").waitFor({ timeout: 15_000 });
+    assert.equal(await cartoes(s.pagina).count(), 2);
+    await vinho.getByTestId("entrada-fotos").setInputFiles([arquivo("vinho.jpg")]);
+    await vinho.getByRole("button", { name: "Enviar 1 foto" }).click();
+    await esperarAte(
+      async () =>
+        (await s.pagina
+          .getByRole("list", { name: "Fotos de Vinho", exact: true })
+          .locator("li")
+          .count()) === 1,
+      "1 foto na galeria do Vinho",
     );
+    const solicitacao = s.backend.chamadas.find(
+      ([m, c]) => m === "POST" && /midias\/uploads$/.test(c),
+    );
+    assert.equal(solicitacao[2].varianteId, "var-vinho", "a foto foi enviada para a cor errada");
+    assert.equal(await cartoes(s.pagina).count(), 2, "a galeria do Preto mudou");
+    await s.pagina.goto(`${BASE}/produtos/prod-cores`);
+    await s.pagina.getByRole("button", { name: "Ver foto 3 (Vinho)" }).waitFor({ timeout: 30_000 });
+    await esperarTexto(s.pagina, "Capa do produto");
     await s.encerrar();
   });
 
-  test("21. cadastro: fotos escolhidas antes; produto criado UMA vez; só depois do id confirmado os envios começam", async () => {
+  test("21. Fase 7 — produto sem cores: a edição orienta a cadastrar variantes; nada de envio de foto", async () => {
+    const s = await novaSessao();
+    s.backend.semear("prod-sem-cor", 0, { variantes: [] });
+    await s.abrirEdicao("prod-sem-cor");
+    await esperarTexto(s.pagina, "Cadastre uma variante para enviar fotos.");
+    assert.equal(await entrada(s.pagina).count(), 0);
+    await s.encerrar();
+  });
+
+  test("22. Fase 7 — cadastro: sem seleção de fotos (elas são por cor); o produto é criado UMA vez", async () => {
     const s = await novaSessao();
     await s.pagina.goto(`${BASE}/produtos/novo`);
     await s.pagina.locator("#nome").waitFor({ timeout: 60_000 });
+    await esperarTexto(s.pagina, "Cada cor do produto tem a sua galeria de fotos.");
+    assert.equal(await entrada(s.pagina).count(), 0, "o cadastro ainda oferece fotos");
     await s.pagina.locator("#nome").fill("Vestido Novo Fictício");
     await s.pagina.locator("#categoria").click();
     await s.pagina.getByRole("option", { name: "Vestidos" }).click();
     await s.pagina.locator("#precoCusto").fill("50");
     await s.pagina.locator("#precoVenda").fill("120");
-    await entrada(s.pagina).setInputFiles([arquivo("a.jpg"), arquivo("b.jpg")]);
-    await esperarAte(async () => (await itens(s.pagina).count()) === 2, "2 itens");
-    assert.equal(s.backend.contar("POST", /midias\/uploads$/), 0);
     await s.pagina.getByRole("button", { name: "Criar produto" }).click();
-    await esperarTexto(s.pagina, "As fotos escolhidas estão sendo enviadas para a galeria.");
-    await esperarEstados(s.pagina, ["concluida", "concluida"]);
+    await esperarAte(async () => s.backend.contar("POST", /^\/produtos$/) === 1, "produto criado");
+    await dormir(500);
     assert.equal(s.backend.contar("POST", /^\/produtos$/), 1, "produto criado mais de uma vez");
-    const iCriar = s.backend.chamadas.findIndex(([m, c]) => m === "POST" && c === "/produtos");
-    const iPrimeiroUpload = s.backend.chamadas.findIndex(
-      ([m, c]) => m === "POST" && /midias\/uploads$/.test(c),
-    );
-    assert.ok(iCriar >= 0 && iPrimeiroUpload > iCriar, "upload antes do produto existir");
-    assert.match(s.backend.chamadas[iPrimeiroUpload][1], /^\/produtos\/prod-novo-1\//);
-    await esperarAte(
-      async () => (await cartoes(s.pagina).count()) === 2,
-      "2 fotos na galeria do novo produto",
-    );
-    await s.encerrar();
-  });
-
-  test("22. cadastro falha: nenhum envio; a seleção continua lá", async () => {
-    const s = await novaSessao();
-    s.backend.comportamentos.criar.push({
-      tipo: "erro",
-      status: 400,
-      code: "VALIDATION_ERROR",
-      message: "Cadastro recusado (fictício).",
-    });
-    await s.pagina.goto(`${BASE}/produtos/novo`);
-    await s.pagina.locator("#nome").waitFor({ timeout: 60_000 });
-    await s.pagina.locator("#nome").fill("Vestido Recusado");
-    await s.pagina.locator("#categoria").click();
-    await s.pagina.getByRole("option", { name: "Vestidos" }).click();
-    await s.pagina.locator("#precoCusto").fill("50");
-    await s.pagina.locator("#precoVenda").fill("120");
-    await entrada(s.pagina).setInputFiles([arquivo("a.jpg")]);
-    await s.pagina.getByRole("button", { name: "Criar produto" }).click();
-    await esperarTexto(s.pagina, "Cadastro recusado (fictício).");
-    await dormir(1000);
-    assert.equal(s.backend.contar("POST", /midias\/uploads$/), 0, "envio sem produto criado");
-    await esperarEstados(s.pagina, ["aguardando"]);
+    assert.equal(s.backend.contar("POST", /midias\/uploads$/), 0, "envio sem foto escolhida");
     await s.encerrar();
   });
 
@@ -1484,7 +1528,6 @@ describe("vídeo do produto (M4)", () => {
     await s.pagina.locator("#precoCusto").fill("50");
     await s.pagina.locator("#precoVenda").fill("120");
     await duracao(s.pagina, 9);
-    await entrada(s.pagina).setInputFiles([arquivo("a.jpg")]);
     await entradaVideo(s.pagina).setInputFiles([videoMp4("v.mp4")]);
     await estadosVideo(s.pagina, ["aguardando"]);
     assert.equal(
@@ -1498,14 +1541,7 @@ describe("vídeo do produto (M4)", () => {
     const kinds = s.backend.chamadas
       .filter(([m, c]) => m === "POST" && /midias\/uploads$/.test(c))
       .map(([, c, b]) => [c.split("/")[2], b.kind]);
-    assert.deepEqual(
-      kinds,
-      [
-        ["prod-novo-1", "image"],
-        ["prod-novo-1", "video"],
-      ],
-      "ordem/produto dos envios",
-    );
+    assert.deepEqual(kinds, [["prod-novo-1", "video"]], "ordem/produto dos envios");
     await s.encerrar();
   });
 });

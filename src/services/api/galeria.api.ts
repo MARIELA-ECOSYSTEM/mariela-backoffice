@@ -3,6 +3,7 @@ import type {
   ConfirmacaoUpload,
   ConfirmarUploadPayload,
   GaleriaProduto,
+  RemocaoGaleria,
   SolicitarUploadGaleriaPayload,
   UploadGaleriaAutorizado,
 } from "@/types/media";
@@ -58,28 +59,25 @@ export const galeriaApi = {
     return data;
   },
 
-  /** `midiaIds` precisa ser EXATAMENTE o conjunto atual da galeria, na nova ordem. */
-  async reordenar(produtoId: string, midiaIds: string[]): Promise<GaleriaProduto> {
-    const { data } = await apiClient.put<GaleriaProduto>(`${base(produtoId)}/ordem`, { midiaIds });
-    return data;
-  },
-
-  /** Associa uma IMAGEM a uma variante (ou desassocia com `null`). */
-  async associarVariante(
+  /** Fase 7 — `midiaIds` precisa ser EXATAMENTE o conjunto atual de imagens DA VARIANTE, na nova ordem. */
+  async reordenar(
     produtoId: string,
-    midiaId: string,
-    varianteId: string | null,
+    varianteId: string,
+    midiaIds: string[],
   ): Promise<GaleriaProduto> {
-    const { data } = await apiClient.patch<GaleriaProduto>(
-      `${base(produtoId)}/${encodeURIComponent(midiaId)}`,
-      { varianteId },
-    );
+    const { data } = await apiClient.put<GaleriaProduto>(`${base(produtoId)}/ordem`, {
+      varianteId,
+      midiaIds,
+    });
     return data;
   },
 
-  /** Tira a mídia da galeria (o arquivo no storage não é apagado pelo backend). */
-  async remover(produtoId: string, midiaId: string): Promise<GaleriaProduto> {
-    const { data } = await apiClient.delete<GaleriaProduto>(
+  /**
+   * Tira a mídia da galeria e exclui o arquivo do R2. `arquivoPendente: true` = a mídia já saiu da galeria, mas a
+   * exclusão do arquivo falhou; repetir o DELETE retoma a exclusão (idempotente).
+   */
+  async remover(produtoId: string, midiaId: string): Promise<RemocaoGaleria> {
+    const { data } = await apiClient.delete<RemocaoGaleria>(
       `${base(produtoId)}/${encodeURIComponent(midiaId)}`,
     );
     return data;

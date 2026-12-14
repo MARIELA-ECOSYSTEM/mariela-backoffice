@@ -10,6 +10,7 @@ import type {
 } from "@/types/venda";
 import { precoFinal } from "@/utils/produto";
 import { recalcularParcelas } from "./parcelas-fiado.mock";
+import { fotoDaVariante } from "@/utils/galeria";
 
 /**
  * Detalhamento determinístico das vendas de demonstração.
@@ -106,7 +107,8 @@ function montarItens(venda: VendaResumo, catalogo: Produto[], raiz: number): Ite
       codVariante: variante?.codVariante ?? null,
       cor: variante?.cor ?? null,
       tamanho: tamanho?.tamanho ?? null,
-      foto: variante?.foto ?? null,
+      // Mesma regra do backend: foto histórica = principal da galeria da variante vendida.
+      foto: variante ? fotoDaVariante(produto, variante) : null,
       quantidade,
       precoOriginal,
       precoPraticado,

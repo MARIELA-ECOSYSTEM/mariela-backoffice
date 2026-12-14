@@ -19,21 +19,14 @@ export interface Produto {
   ehPromocao: boolean;
   precoPromocional?: number | null;
   quantidadeTotal: number;
-  /**
-   * Variante cuja foto é a imagem principal do produto (usada futuramente pela
-   * MARIELA Vitrine Virtual). Quando nulo, vale a primeira foto cadastrada.
-   */
-  fotoPrincipalVarianteId?: string | null;
   estoqueZeradoEm?: string | null;
   variantes: Variante[];
   /**
-   * Fase 22.8.9.9.2 (M2) — galeria do produto (`Produto.midias` do backend, Fase 60.1). OPCIONAL: produtos e
-   * respostas antigas não a têm; nesse caso valem só os campos legados (`variante.foto`/`video`,
-   * `fotoPrincipalVarianteId`). Ver `galeriaEfetiva` em `utils/galeria.ts`.
+   * Galeria do produto (`Produto.midias` do backend). Fase 7 — cada imagem pertence a uma variante (`varianteId`), com
+   * ordem e principal (`Variante.midiaPrincipalId`) próprias; o vídeo é do produto. Regras de leitura:
+   * `utils/galeria.ts` (mesmas do backend). Opcional só para respostas parciais (ex.: listas antigas em cache).
    */
   midias?: MidiaProduto[];
-  /** `id` de uma imagem de `midias` marcada como principal, ou `null`. */
-  midiaPrincipalId?: string | null;
   criadoEm: string;
   atualizadoEm: string;
 }
@@ -89,11 +82,6 @@ export interface ProdutoFiltros {
   busca?: string | undefined;
   ordenarPor?: OrdenarProdutoPor | undefined;
   ordem?: Ordem | undefined;
-}
-
-export interface FotoPrincipalRequest {
-  /** Id da variante cuja foto passa a ser a imagem principal. */
-  varianteId: string | null;
 }
 
 export interface PromocaoRequest {

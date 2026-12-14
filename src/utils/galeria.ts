@@ -1,68 +1,93 @@
 import type { MidiaProduto } from "@/types/media";
 import type { Produto } from "@/types/produto";
-import { fotosDoProduto } from "./produto";
+import type { Variante } from "@/types/variante";
 
 /**
- * Fase 22.8.9.9.2 (M2) — o que exibir como galeria de um produto, com a MESMA regra do backend
- * (`mariela-backend/src/modules/produtos/utils/midias.util.ts`, usada pelo PDV): se a galeria (`midias`) tem
- * imagens, ela manda (principal = a marcada, senão a primeira imagem pela ordem); senão valem os campos LEGADOS
- * (`variante.foto` + `fotoPrincipalVarianteId`, via `fotosDoProduto`), intactos. Vídeo: o da galeria, senão o primeiro
- * `variante.video` legado. Nada aqui altera dados.
+ * Fase 7 — leitura da galeria POR VARIANTE, com as MESMAS regras do backend
+ * (`mariela-backend/src/modules/produtos/utils/midias.util.ts`, usadas pelo PDV, Estoque e Vendas):
+ * - imagens de uma variante pela ordem dela;
+ * - principal da variante: `variante.midiaPrincipalId` se ainda for uma imagem dela; senão a primeira pela ordem;
+ * - capa do produto: a principal da primeira variante (na ordem das variantes) que tem imagens.
+ * Nada aqui altera dados.
  */
+
+type ComMidias = Pick<Produto, "midias">;
+type VarianteLeitura = Pick<Variante, "id" | "midiaPrincipalId">;
+
+/** Imagens de UMA variante pela ordem (desempate estável pela posição no array). */
+export function imagensDaVariante(produto: ComMidias, varianteId: string): MidiaProduto[] {
+  return (produto.midias ?? [])
+    .filter((m) => m.tipo === "image" && m.varianteId === varianteId)
+    .sort((a, b) => a.ordem - b.ordem);
+}
+
+/** `id` da principal efetiva da variante, ou `null` (variante sem imagens). */
+export function idPrincipalDaVariante(
+  produto: ComMidias,
+  variante: VarianteLeitura,
+): string | null {
+  const imagens = imagensDaVariante(produto, variante.id);
+  return (imagens.find((m) => m.id === variante.midiaPrincipalId) ?? imagens[0])?.id ?? null;
+}
+
+/** URL da principal da variante, ou `null`. */
+export function fotoDaVariante(produto: ComMidias, variante: VarianteLeitura): string | null {
+  const id = idPrincipalDaVariante(produto, variante);
+  return (produto.midias ?? []).find((m) => m.id === id)?.url ?? null;
+}
+
+/** Capa do produto: principal da primeira variante com imagens; `null` sem nenhuma imagem. */
+export function capaDoProduto(produto: Pick<Produto, "midias" | "variantes">): string | null {
+  for (const variante of produto.variantes) {
+    const foto = fotoDaVariante(produto, variante);
+    if (foto) return foto;
+  }
+  return null;
+}
+
 export interface ImagemEfetiva {
-  /** `id` da mídia da galeria, ou `legado:<varianteId>`. */
   id: string;
   url: string;
+  varianteId: string;
+  cor: string;
+  /** Principal DA VARIANTE (cada variante tem a sua). */
   principal: boolean;
-  origem: "galeria" | "legado";
-  varianteId: string | null;
+  /** É a capa do produto (principal da primeira variante com imagens). */
+  capa: boolean;
 }
 
 export interface GaleriaEfetiva {
-  fonte: "galeria" | "legado" | "vazia";
-  /** Principal primeiro; depois a ordem da galeria (ou a ordem legada). */
+  /** Variante a variante (na ordem das variantes): principal primeiro, depois a ordem da galeria. */
   imagens: ImagemEfetiva[];
-  video: { url: string; origem: "galeria" | "legado"; id: string } | null;
+  video: MidiaProduto | null;
 }
 
-const porOrdem = (a: MidiaProduto, b: MidiaProduto) => a.ordem - b.ordem;
-
-export function galeriaEfetiva(produto: Produto): GaleriaEfetiva {
-  const midias = [...(produto.midias ?? [])].sort(porOrdem);
-  const imagensGaleria = midias.filter((m) => m.tipo === "image");
-  const videoGaleria = midias.find((m) => m.tipo === "video") ?? null;
-  const videoLegado = produto.variantes.find((v) => Boolean(v.video)) ?? null;
-  const video = videoGaleria
-    ? { url: videoGaleria.url, origem: "galeria" as const, id: videoGaleria.id }
-    : videoLegado
-      ? {
-          url: videoLegado.video as string,
-          origem: "legado" as const,
-          id: `legado:${videoLegado.id}`,
-        }
-      : null;
-
-  if (imagensGaleria.length > 0) {
-    const principalId =
-      imagensGaleria.find((m) => m.id === produto.midiaPrincipalId)?.id ?? imagensGaleria[0]!.id;
-    const imagens = imagensGaleria.map((m) => ({
+/** Tudo o que se exibe de um produto: imagens de todas as variantes (com a cor) e o vídeo. */
+export function galeriaEfetiva(produto: Pick<Produto, "midias" | "variantes">): GaleriaEfetiva {
+  // A capa é a principal da PRIMEIRA variante que tem imagens.
+  const varianteDaCapa =
+    produto.variantes.find((variante) => imagensDaVariante(produto, variante.id).length > 0)?.id ??
+    null;
+  const imagens = produto.variantes.flatMap((variante) => {
+    const principal = idPrincipalDaVariante(produto, variante);
+    const daVariante = imagensDaVariante(produto, variante.id);
+    return [
+      ...daVariante.filter((m) => m.id === principal),
+      ...daVariante.filter((m) => m.id !== principal),
+    ].map((m) => ({
       id: m.id,
       url: m.url,
-      principal: m.id === principalId,
-      origem: "galeria" as const,
-      varianteId: m.varianteId,
+      varianteId: variante.id,
+      cor: variante.cor,
+      principal: m.id === principal,
+      capa: m.id === principal && variante.id === varianteDaCapa,
     }));
-    imagens.sort((a, b) => Number(b.principal) - Number(a.principal));
-    return { fonte: "galeria", imagens, video };
-  }
+  });
+  const video = (produto.midias ?? []).find((m) => m.tipo === "video") ?? null;
+  return { imagens, video };
+}
 
-  const legadas = fotosDoProduto(produto).map((f) => ({
-    id: `legado:${f.varianteId}`,
-    url: f.url,
-    principal: f.principal,
-    origem: "legado" as const,
-    varianteId: f.varianteId,
-  }));
-  const fonte = legadas.length > 0 ? "legado" : (video?.origem ?? "vazia");
-  return { fonte, imagens: legadas, video };
+/** URLs de todas as imagens do produto, na ordem de `galeriaEfetiva` (capa primeiro). */
+export function urlsDoProduto(produto: Pick<Produto, "midias" | "variantes">): string[] {
+  return galeriaEfetiva(produto).imagens.map((imagem) => imagem.url);
 }

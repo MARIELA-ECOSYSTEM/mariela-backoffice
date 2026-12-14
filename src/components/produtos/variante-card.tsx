@@ -5,7 +5,6 @@ import {
   Pencil,
   Plus,
   Trash2,
-  Video,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +13,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import type { Produto } from "@/types/produto";
 import type { TamanhoVariante, Variante } from "@/types/variante";
+import { ImagemComReserva } from "@/components/produtos/fotos/galeria-fotos-produto";
+import { fotoDaVariante } from "@/utils/galeria";
 
 export function VarianteCard({
   produto,
@@ -35,17 +36,18 @@ export function VarianteCard({
   onExcluirTamanho: (variante: Variante, tamanho: TamanhoVariante) => void;
 }) {
   const semTamanhos = variante.tamanhos.length === 0;
+  // Fase 7 — a miniatura é a foto principal da galeria desta cor.
+  const foto = fotoDaVariante(produto, variante);
 
   return (
     <Card className="transition-shadow duration-200 hover:shadow-raised">
       <CardContent className="flex flex-col gap-5 py-5 lg:flex-row">
         <div className="flex gap-4">
-          {variante.foto ? (
-            <img
-              src={variante.foto}
+          {foto ? (
+            <ImagemComReserva
+              src={foto}
               alt={`${produto.nome} — ${variante.cor}`}
               className="h-32 w-24 rounded-sm border border-border object-cover"
-              loading="lazy"
             />
           ) : (
             <span
@@ -65,16 +67,6 @@ export function VarianteCard({
               <span className="tabular-nums font-medium">{variante.quantidadeVariante}</span> peças
               na variante
             </p>
-            {variante.video ? (
-              <a
-                href={variante.video}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-1 inline-flex items-center gap-1 text-xs text-primary hover:underline"
-              >
-                <Video aria-hidden className="size-3" /> Ver vídeo
-              </a>
-            ) : null}
           </div>
         </div>
 

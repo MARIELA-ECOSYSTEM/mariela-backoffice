@@ -10,17 +10,6 @@ const precoComDuasCasas = z.coerce
   .number({ invalid_type_error: "Informe um valor." })
   .refine(temAteDuasCasasDecimais, "Informe um valor com até 2 casas decimais.");
 
-/** Espelha `@IsUrl()` + `@MaxLength(500)` do backend; string vazia = "sem valor" (vira `undefined` no envio). */
-const urlDeMidiaOpcional = z
-  .string()
-  .trim()
-  .max(500, "Máximo de 500 caracteres.")
-  .refine((valor) => valor === "" || /^https?:\/\/\S+$/i.test(valor), {
-    message: "Informe uma URL válida.",
-  })
-  .optional()
-  .transform((valor) => (valor === "" || valor === undefined ? undefined : valor));
-
 export const produtoSchema = z.object({
   nome: z.string().trim().min(1, "Nome é obrigatório.").max(120, "Máximo de 120 caracteres."),
   descricao: z.string().trim().max(1000, "Máximo de 1000 caracteres.").optional(),
@@ -41,10 +30,9 @@ export const produtoSchema = z.object({
 
 export type ProdutoFormValues = z.infer<typeof produtoSchema>;
 
+/** Fase 7 — a variante é só a cor: as fotos ficam na galeria da variante (upload confirmado no R2). */
 export const varianteSchema = z.object({
   cor: z.string().trim().min(1, "Cor é obrigatória."),
-  foto: urlDeMidiaOpcional,
-  video: urlDeMidiaOpcional,
 });
 
 export type VarianteFormValues = z.infer<typeof varianteSchema>;

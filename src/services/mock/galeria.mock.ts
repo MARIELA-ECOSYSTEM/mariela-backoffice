@@ -4,6 +4,7 @@ import {
   agoraMidiaMock,
   assinarEnvioMock,
   consumirFalha,
+  excluirObjetoMock,
   objetoMock,
   type FalhaSimuladaMidia,
 } from "./armazenamento-midia.mock";
@@ -17,13 +18,15 @@ import {
   type TipoMidia,
 } from "@/types/media";
 import type { Produto } from "@/types/produto";
+import { idPrincipalDaVariante, imagensDaVariante } from "@/utils/galeria";
 
 /**
- * Fase 22.8.9.9.2 (M2) — galeria do produto na Mock API, com as MESMAS regras do backend no commit M1
- * (`galeria.service.ts`): solicitação registra um upload pendente que reserva vaga por 10 min; o PUT vai ao
- * armazenamento simulado (`armazenamento-midia.mock.ts`); a confirmação confere o objeto (existência, tamanho, tipo),
- * é idempotente (o id da mídia é o `uploadId`) e respeita o limite (10 imagens, 1 vídeo). Determinística: ids por
- * sequência, sem rede. A validação de CONTEÚDO real (decodificação) é só do backend.
+ * Galeria do produto na Mock API, com as MESMAS regras do backend (`galeria.service.ts`, Fase 7): cada IMAGEM pertence
+ * a uma variante (fixada na solicitação), com limite (10), ordem e principal por variante; o vídeo (1) é do produto. A
+ * solicitação registra um upload pendente que reserva vaga por 10 min; o PUT vai ao armazenamento simulado
+ * (`armazenamento-midia.mock.ts`); a confirmação confere o objeto (existência, tamanho, tipo) e é idempotente (o id da
+ * mídia é o `uploadId`). O DELETE exclui também o objeto (`arquivoPendente` se a exclusão falhar). Determinística: ids
+ * por sequência, sem rede. A validação de CONTEÚDO real (decodificação) é só do backend.
  */
 
 const EXPIRACAO_URL_S = 600;
@@ -40,6 +43,7 @@ type EstadoUpload = "pendente" | "confirmado" | "removido";
 interface UploadMock {
   uploadId: string;
   produtoId: string;
+  varianteId: string | null;
   chave: string;
   tipo: TipoMidia;
   contentType: string;
@@ -47,6 +51,8 @@ interface UploadMock {
   nomeOriginal: string;
   substituiMidiaId: string | null;
   estado: EstadoUpload;
+  /** Fase 7 — `false` em um `removido` = exclusão do arquivo pendente. */
+  objetoExcluido: boolean;
   urlExpiraEm: number;
   limpezaApos: number;
 }
@@ -58,8 +64,10 @@ export function reiniciarGaleriaMock(): void {
 }
 
 const MSG_MIDIA_NAO_ENCONTRADA = "Mídia não encontrada neste produto.";
+const MSG_VARIANTE = "Variante não encontrada neste produto.";
 const rotulo = (tipo: TipoMidia, n: number) =>
   tipo === "image" ? (n === 1 ? "imagem" : "imagens") : n === 1 ? "vídeo" : "vídeos";
+const escopo = (tipo: TipoMidia) => (tipo === "image" ? "por variante" : "por produto");
 const erroCampo = (field: string, message: string) =>
   ApiError.validation(message, [{ field, message }]);
 
@@ -67,15 +75,32 @@ function produtoOuFalhar(id: string): Produto {
   const produto = db.produtos.find((p) => p.id === id);
   if (!produto) throw ApiError.notFound("Produto não encontrado.");
   produto.midias ??= [];
-  produto.midiaPrincipalId ??= null;
   return produto;
 }
 
+/** Imagens da variante ou o vídeo do produto. */
+function midiasDoEscopo(
+  produto: Produto,
+  tipo: TipoMidia,
+  varianteId: string | null,
+): MidiaProduto[] {
+  return tipo === "image"
+    ? varianteId
+      ? imagensDaVariante(produto, varianteId)
+      : []
+    : (produto.midias ?? []).filter((m) => m.tipo === "video");
+}
+
 function galeria(produto: Produto): GaleriaProduto {
-  const midias = [...(produto.midias ?? [])].sort((a, b) => a.ordem - b.ordem);
-  const imagens = midias.filter((m) => m.tipo === "image");
-  const marcada = imagens.find((m) => m.id === produto.midiaPrincipalId);
-  return { midias: structuredClone(midias), midiaPrincipalId: (marcada ?? imagens[0])?.id ?? null };
+  const imagens = produto.variantes.flatMap((v) => imagensDaVariante(produto, v.id));
+  const videos = (produto.midias ?? []).filter((m) => m.tipo === "video");
+  return {
+    midias: structuredClone([...imagens, ...videos]),
+    variantes: produto.variantes.map((v) => ({
+      varianteId: v.id,
+      midiaPrincipalId: idPrincipalDaVariante(produto, v),
+    })),
+  };
 }
 
 function falhaSimulada(etapa: "solicitacao" | "confirmacao"): void {
@@ -113,15 +138,21 @@ function lancarFalhaSimulada(f: FalhaSimuladaMidia): void {
   }
 }
 
-function contarAtivas(produto: Produto, tipo: TipoMidia, ignorar: string | null): number {
-  return (produto.midias ?? []).filter((m) => m.tipo === tipo && m.id !== ignorar).length;
+function garantirLimite(quantidade: number, tipo: TipoMidia, substituida: string | null): void {
+  if (substituida) return;
+  const limite = LIMITES_GALERIA[tipo].maximo;
+  if (quantidade >= limite) {
+    throw ApiError.conflict(
+      `Limite de ${limite} ${rotulo(tipo, limite)} ${escopo(tipo)} atingido.`,
+    );
+  }
 }
 
-function garantirLimite(produto: Produto, tipo: TipoMidia, substituida: string | null): void {
-  const limite = LIMITES_GALERIA[tipo].maximoPorProduto;
-  if (contarAtivas(produto, tipo, substituida) >= limite) {
-    throw ApiError.conflict(`Limite de ${limite} ${rotulo(tipo, limite)} por produto atingido.`);
-  }
+/** Exclui o arquivo de um registro removido; devolve `true` se a exclusão ficou pendente. */
+function excluirArquivo(registro: UploadMock | undefined, chave: string): boolean {
+  if (!excluirObjetoMock(chave)) return true;
+  if (registro) registro.objetoExcluido = true;
+  return false;
 }
 
 export function registerGaleriaMocks(): void {
@@ -162,27 +193,44 @@ export function registerGaleriaMocks(): void {
     if (erros.length) throw ApiError.validation("Dados inválidos.", erros);
     const tipo = kind as TipoMidia;
 
+    // Fase 7 — imagem: variante obrigatória e do próprio produto; vídeo: do produto.
+    const varianteId = tipo === "image" ? (dto.varianteId ?? null) : null;
+    if (tipo === "video" && dto.varianteId)
+      throw erroCampo(
+        "varianteId",
+        "Vídeos são do produto e não podem ser associados a uma variante.",
+      );
+    if (tipo === "image" && (!varianteId || !produto.variantes.some((v) => v.id === varianteId)))
+      throw erroCampo("varianteId", MSG_VARIANTE);
+
     const substituiMidiaId = dto.substituiMidiaId ?? null;
     if (substituiMidiaId) {
       const antiga = produto.midias!.find((m) => m.id === substituiMidiaId);
       if (!antiga) throw ApiError.notFound("Mídia a substituir não encontrada neste produto.");
       if (antiga.tipo !== tipo)
-        throw erroCampo("substituiMidiaId", "A mídia substituída precisa ser do mesmo tipo.");
+        throw erroCampo("substituiMidiaId", "A substituição precisa ser do mesmo tipo.");
+      if (tipo === "image" && antiga.varianteId !== varianteId)
+        throw erroCampo(
+          "substituiMidiaId",
+          "A substituição precisa ser na mesma variante da imagem substituída.",
+        );
     } else {
-      garantirLimite(produto, tipo, null);
+      const atuais = midiasDoEscopo(produto, tipo, varianteId).length;
+      garantirLimite(atuais, tipo, null);
       const agora = agoraMidiaMock();
       const reservas = [...uploads.values()].filter(
         (u) =>
           u.produtoId === produto.id &&
           u.tipo === tipo &&
+          u.varianteId === varianteId &&
           u.estado === "pendente" &&
           !u.substituiMidiaId &&
           u.urlExpiraEm > agora,
       ).length;
-      const limite = LIMITES_GALERIA[tipo].maximoPorProduto;
-      if (contarAtivas(produto, tipo, null) + reservas >= limite) {
+      const limite = LIMITES_GALERIA[tipo].maximo;
+      if (atuais + reservas >= limite) {
         throw ApiError.conflict(
-          `Limite de ${limite} ${rotulo(tipo, limite)} por produto atingido, contando ${reservas} envio(s) ainda não confirmado(s). ` +
+          `Limite de ${limite} ${rotulo(tipo, limite)} ${escopo(tipo)} atingido, contando ${reservas} envio(s) ainda não confirmado(s). ` +
             "Conclua esses envios ou aguarde até 10 minutos para que expirem.",
         );
       }
@@ -194,6 +242,7 @@ export function registerGaleriaMocks(): void {
     uploads.set(uploadId, {
       uploadId,
       produtoId: produto.id,
+      varianteId,
       chave,
       tipo,
       contentType: dto.contentType!,
@@ -201,6 +250,7 @@ export function registerGaleriaMocks(): void {
       nomeOriginal: dto.fileName!.trim(),
       substituiMidiaId,
       estado: "pendente",
+      objetoExcluido: false,
       urlExpiraEm: agora + EXPIRACAO_URL_S * 1000,
       limpezaApos: agora + PRAZO_REGISTRO_MS,
     });
@@ -221,7 +271,9 @@ export function registerGaleriaMocks(): void {
       throw ApiError.notFound("Upload não encontrado para este produto.");
     const simulada = consumirFalha("confirmacao");
     if (simulada && simulada !== "confirmacao-gravar-e-503") lancarFalhaSimulada(simulada);
-    const dto = (body ?? {}) as ConfirmarUploadPayload;
+    const dto = (body ?? {}) as ConfirmarUploadPayload & { varianteId?: unknown };
+    if (dto.varianteId !== undefined)
+      throw erroCampo("varianteId", "property varianteId should not exist");
     const alvo = registro.substituiMidiaId;
     if (dto.substituiMidiaId !== undefined && dto.substituiMidiaId !== alvo) {
       throw ApiError.conflict(
@@ -238,8 +290,6 @@ export function registerGaleriaMocks(): void {
       throw ApiError.conflict("Este upload não pode ser confirmado: ele está encerrado.");
     if (agoraMidiaMock() > registro.limpezaApos)
       throw ApiError.conflict("Upload expirado. Solicite um novo upload.");
-    if (registro.tipo === "video" && dto.varianteId)
-      throw erroCampo("varianteId", "Vídeos não podem ser associados a uma variante.");
     if (registro.tipo === "video" && dto.principal)
       throw erroCampo("principal", "Somente imagens podem ser a imagem principal.");
 
@@ -260,8 +310,13 @@ export function registerGaleriaMocks(): void {
         "O tipo do arquivo enviado é diferente do declarado na solicitação.",
       );
 
-    let ordem = produto.midias!.reduce((maior, m) => Math.max(maior, m.ordem + 1), 0);
-    let varianteId = dto.varianteId ?? null;
+    const variante = registro.varianteId
+      ? (produto.variantes.find((v) => v.id === registro.varianteId) ?? null)
+      : null;
+    if (registro.tipo === "image" && !variante)
+      throw ApiError.conflict("A variante desta imagem não existe mais. Solicite um novo upload.");
+    const doEscopo = midiasDoEscopo(produto, registro.tipo, registro.varianteId);
+    let ordem = doEscopo.reduce((maior, m) => Math.max(maior, m.ordem + 1), 0);
     let principal = dto.principal === true;
     let antiga: MidiaProduto | null = null;
     if (alvo) {
@@ -271,18 +326,15 @@ export function registerGaleriaMocks(): void {
           "A mídia a ser substituída não está mais na galeria. Solicite um novo upload.",
         );
       ordem = antiga.ordem;
-      if (dto.varianteId === undefined) varianteId = antiga.varianteId;
-      if (produto.midiaPrincipalId === antiga.id && registro.tipo === "image") principal = true;
+      if (variante && variante.midiaPrincipalId === antiga.id) principal = true;
     }
-    if (varianteId && !produto.variantes.some((v) => v.id === varianteId)) {
-      throw erroCampo("varianteId", "Variante não encontrada neste produto.");
-    }
-    garantirLimite(produto, registro.tipo, antiga?.id ?? null);
+    garantirLimite(doEscopo.length, registro.tipo, antiga?.id ?? null);
     if (antiga) {
-      if (produto.midiaPrincipalId === antiga.id) produto.midiaPrincipalId = null;
+      if (variante && variante.midiaPrincipalId === antiga.id) variante.midiaPrincipalId = null;
       produto.midias = produto.midias!.filter((m) => m.id !== antiga!.id);
       const registroAntigo = uploads.get(antiga.id);
       if (registroAntigo) registroAntigo.estado = "removido";
+      excluirArquivo(registroAntigo, antiga.chave);
     }
     const midia: MidiaProduto = {
       id: registro.uploadId,
@@ -292,14 +344,13 @@ export function registerGaleriaMocks(): void {
       contentType: registro.contentType,
       tamanho: registro.tamanho,
       nomeOriginal: registro.nomeOriginal,
-      origem: "upload",
-      varianteId,
+      varianteId: registro.tipo === "image" ? registro.varianteId : null,
       ordem,
       criadoEm: new Date(agoraMidiaMock()).toISOString(),
       criadoPor: "usr-mock",
     };
     produto.midias = [...produto.midias!, midia];
-    if (principal) produto.midiaPrincipalId = midia.id;
+    if (principal && variante) variante.midiaPrincipalId = midia.id;
     registro.estado = "confirmado";
     if (simulada === "confirmacao-gravar-e-503") {
       // Gravou, mas a resposta "se perde": o cliente precisa reconciliar.
@@ -323,46 +374,59 @@ export function registerGaleriaMocks(): void {
     if (!midia) throw ApiError.notFound(MSG_MIDIA_NAO_ENCONTRADA);
     if (midia.tipo !== "image")
       throw erroCampo("midiaId", "Somente imagens podem ser a imagem principal.");
-    produto.midiaPrincipalId = midia.id;
+    const variante = produto.variantes.find((v) => v.id === midia.varianteId);
+    if (!variante)
+      throw ApiError.conflict("A imagem não pertence a nenhuma variante deste produto.");
+    variante.midiaPrincipalId = midia.id;
     return { data: galeria(produto) };
   });
 
   registerMock("PUT", "/produtos/:id/midias/ordem", ({ params, body }) => {
     const produto = produtoOuFalhar(params["id"]!);
-    const ids = (body as { midiaIds?: unknown } | null)?.midiaIds;
+    const corpo = (body ?? {}) as { varianteId?: unknown; midiaIds?: unknown };
+    const ids = corpo.midiaIds;
+    if (
+      typeof corpo.varianteId !== "string" ||
+      !produto.variantes.some((v) => v.id === corpo.varianteId)
+    )
+      throw erroCampo("varianteId", MSG_VARIANTE);
     if (!Array.isArray(ids) || ids.some((i) => typeof i !== "string"))
       throw erroCampo("midiaIds", "Informe a lista de mídias.");
     if (new Set(ids).size !== ids.length)
       throw erroCampo("midiaIds", "A lista de mídias contém ids repetidos.");
-    const atuais = new Set(produto.midias!.map((m) => m.id));
+    const atuais = new Set(imagensDaVariante(produto, corpo.varianteId).map((m) => m.id));
     if (ids.length !== atuais.size || ids.some((i) => !atuais.has(i as string))) {
-      throw erroCampo("midiaIds", "A lista precisa conter exatamente as mídias atuais da galeria.");
+      throw erroCampo(
+        "midiaIds",
+        "A lista deve conter exatamente todas as imagens atuais da variante, sem ausentes nem de outras variantes.",
+      );
     }
-    produto.midias = produto.midias!.map((m) => ({ ...m, ordem: ids.indexOf(m.id) }));
-    return { data: galeria(produto) };
-  });
-
-  registerMock("PATCH", "/produtos/:id/midias/:midiaId", ({ params, body }) => {
-    const produto = produtoOuFalhar(params["id"]!);
-    const midia = produto.midias!.find((m) => m.id === params["midiaId"]);
-    if (!midia) throw ApiError.notFound(MSG_MIDIA_NAO_ENCONTRADA);
-    const varianteId = (body as { varianteId?: string | null } | null)?.varianteId ?? null;
-    if (midia.tipo !== "image")
-      throw erroCampo("varianteId", "Somente imagens podem ser associadas a uma variante.");
-    if (varianteId && !produto.variantes.some((v) => v.id === varianteId))
-      throw erroCampo("varianteId", "Variante não encontrada neste produto.");
-    midia.varianteId = varianteId;
+    produto.midias = produto.midias!.map((m) =>
+      atuais.has(m.id) ? { ...m, ordem: ids.indexOf(m.id) } : m,
+    );
     return { data: galeria(produto) };
   });
 
   registerMock("DELETE", "/produtos/:id/midias/:midiaId", ({ params }) => {
     const produto = produtoOuFalhar(params["id"]!);
-    const midia = produto.midias!.find((m) => m.id === params["midiaId"]);
-    if (!midia) throw ApiError.notFound(MSG_MIDIA_NAO_ENCONTRADA);
+    const midiaId = params["midiaId"]!;
+    const midia = produto.midias!.find((m) => m.id === midiaId);
+    if (!midia) {
+      // Retomada de uma exclusão de arquivo pendente (idempotente).
+      const registro = uploads.get(midiaId);
+      if (!registro || registro.produtoId !== produto.id || registro.estado !== "removido")
+        throw ApiError.notFound(MSG_MIDIA_NAO_ENCONTRADA);
+      const arquivoPendente = registro.objetoExcluido
+        ? false
+        : excluirArquivo(registro, registro.chave);
+      return { data: { ...galeria(produto), arquivoPendente } };
+    }
     produto.midias = produto.midias!.filter((m) => m.id !== midia.id);
-    if (produto.midiaPrincipalId === midia.id) produto.midiaPrincipalId = null;
+    const variante = produto.variantes.find((v) => v.id === midia.varianteId);
+    if (variante && variante.midiaPrincipalId === midia.id) variante.midiaPrincipalId = null;
     const registro = uploads.get(midia.id);
     if (registro) registro.estado = "removido";
-    return { data: galeria(produto) };
+    const arquivoPendente = excluirArquivo(registro, midia.chave);
+    return { data: { ...galeria(produto), arquivoPendente } };
   });
 }

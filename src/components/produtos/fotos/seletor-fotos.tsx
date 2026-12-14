@@ -44,29 +44,38 @@ const GIRANDO: readonly EstadoItem[] = ["solicitando", "enviando", "confirmando"
 
 /**
  * Fase 22.8.9.9.4 (M3) — seleção de fotos do computador (várias de uma vez, acrescentando à seleção), pré-visualização
- * local, validação antes de qualquer requisição e estado de cada envio. `produtoId === null` (cadastro ainda não
- * salvo): só seleção — nada é enviado antes de o produto existir.
+ * local, validação antes de qualquer requisição e estado de cada envio. Fase 7 — cada galeria de cor tem o seu seletor
+ * (a fila já carrega a variante); `rotulo` é a cor, usada nos textos.
  */
 export function SeletorFotos({
   fila,
   produtoId,
   imagensNaGaleria,
+  rotulo,
 }: {
   fila: FilaFotos;
   produtoId: string | null;
   imagensNaGaleria: number;
+  /** Cor da variante dona das fotos (só exibição). */
+  rotulo?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const aguardando = fila.fila.filter((i) => i.estado === "aguardando").length;
   const ocupadas = LIMITE_IMAGENS - fila.vagas;
 
   return (
-    <div className="space-y-3" aria-label="Fotos selecionadas para envio">
+    <div
+      className="space-y-3"
+      aria-label={
+        rotulo ? `Fotos selecionadas para envio em ${rotulo}` : "Fotos selecionadas para envio"
+      }
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground" aria-live="polite">
-          {ocupadas} de {LIMITE_IMAGENS} fotos ({imagensNaGaleria} na galeria) · {fila.vagas}{" "}
-          {fila.vagas === 1 ? "vaga" : "vagas"} {fila.vagas === 1 ? "restante" : "restantes"} ·
-          JPEG, PNG ou WebP, até {LIMITES_GALERIA.image.rotuloTamanho} cada
+          {ocupadas} de {LIMITE_IMAGENS} fotos{rotulo ? ` de ${rotulo}` : ""} ({imagensNaGaleria} na
+          galeria) · {fila.vagas} {fila.vagas === 1 ? "vaga" : "vagas"}{" "}
+          {fila.vagas === 1 ? "restante" : "restantes"} · JPEG, PNG ou WebP, até{" "}
+          {LIMITES_GALERIA.image.rotuloTamanho} cada
         </p>
         <div className="flex flex-wrap gap-2">
           <input

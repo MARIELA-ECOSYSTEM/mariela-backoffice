@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
   AlertTriangle,
@@ -13,8 +14,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import {
   useDefinirMidiaPrincipal,
@@ -22,51 +23,111 @@ import {
   useRemoverMidia,
   useReordenarMidias,
 } from "@/hooks/use-galeria";
-import { useFilaFotos, type FilaFotos } from "@/hooks/use-fila-fotos";
+import { useFilaFotos } from "@/hooks/use-fila-fotos";
 import { useMontado } from "@/hooks/use-montado";
 import { mensagemDeErro } from "@/services/api/client";
 import { classificarErroMidia } from "@/services/midia/envio-midia";
-import { galeriaEfetiva } from "@/utils/galeria";
-import type { MidiaProduto } from "@/types/media";
+import { imagensDaVariante } from "@/utils/galeria";
+import type { GaleriaProduto, MidiaProduto } from "@/types/media";
 import type { Produto } from "@/types/produto";
+import type { Variante } from "@/types/variante";
 import { LIMITE_IMAGENS, ordemComTroca } from "./fila-fotos";
 import { PendenciasMidia } from "./pendencias-midia";
 import { ACEITAR_IMAGENS, SeletorFotos } from "./seletor-fotos";
 
 /**
- * Fase 22.8.9.9.4 (M3) — gerenciamento das FOTOS da galeria de um produto existente (edição e pós-cadastro). A galeria
- * exibida é SEMPRE a confirmada pelo backend (`GET /produtos/:id/midias`): principal, ordem, substituição e remoção só
- * mudam a tela depois da resposta. Vídeo fica para a M4.
+ * Gerenciamento das FOTOS de um produto existente (edição). Fase 7 — uma galeria POR VARIANTE (cor): cada uma com a
+ * sua fila de envio, o seu limite (10), a sua ordem e a sua foto principal. A galeria exibida é SEMPRE a confirmada
+ * pelo backend (`GET /produtos/:id/midias`): principal, ordem, substituição e remoção só mudam a tela depois da
+ * resposta. O vídeo do produto é gerenciado em `VideoProduto`.
  */
-export function GaleriaFotosProduto({
+export function GaleriaFotosProduto({ produto }: { produto: Produto }) {
+  const { data: galeria, isPending, isError, refetch } = useGaleria(produto.id);
+
+  if (produto.variantes.length === 0) {
+    return (
+      <div className="space-y-3" aria-label="Galeria de fotos do produto">
+        <p className="rounded-lg border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
+          As fotos ficam em cada cor do produto. Cadastre uma variante para enviar fotos.
+        </p>
+        <Button asChild variant="outline" size="sm">
+          <Link to="/produtos/$id/variantes" params={{ id: produto.id }}>
+            Cadastrar variantes
+          </Link>
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-6" aria-label="Galeria de fotos do produto">
+      {isPending ? (
+        <p className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 aria-hidden className="size-4 animate-spin" /> Carregando galeria…
+        </p>
+      ) : isError || !galeria ? (
+        <Alert variant="destructive" role="alert">
+          <AlertTriangle aria-hidden className="size-4" />
+          <AlertTitle>Não foi possível carregar a galeria</AlertTitle>
+          <AlertDescription>
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto p-0"
+              onClick={() => void refetch()}
+            >
+              Tentar novamente
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : (
+        produto.variantes.map((variante) => (
+          <GaleriaFotosVariante
+            key={variante.id}
+            produto={produto}
+            variante={variante}
+            galeria={galeria}
+          />
+        ))
+      )}
+      <PendenciasMidia produtoId={produto.id} nomeProduto={produto.nome} />
+    </div>
+  );
+}
+
+/** Galeria de UMA variante: fotos confirmadas (ordem, principal, substituição, remoção) e a fila de envio dela. */
+export function GaleriaFotosVariante({
   produto,
-  fila: filaExterna,
+  variante,
+  galeria,
 }: {
   produto: Produto;
-  fila?: FilaFotos;
+  variante: Variante;
+  galeria: GaleriaProduto;
 }) {
-  const { data: galeria, isPending, isError, refetch } = useGaleria(produto.id);
-  const midias = [...(galeria?.midias ?? [])].sort((a, b) => a.ordem - b.ordem);
-  const imagens = midias.filter((m) => m.tipo === "image");
-  const videos = midias.length - imagens.length;
-  // Fase 22.8.9.9.9 (M4.1) — a fila interna pertence a ESTE produto (a tela de edição também é remontada por produto).
-  const filaInterna = useFilaFotos({ imagensNaGaleria: imagens.length, produtoId: produto.id });
-  const fila = filaExterna ?? filaInterna;
-  const legado = galeriaEfetiva({ ...produto, midias: [] });
+  const imagens = imagensDaVariante(galeria, variante.id);
+  const principalId =
+    galeria.variantes.find((v) => v.varianteId === variante.id)?.midiaPrincipalId ?? null;
+  const fila = useFilaFotos({
+    imagensNaGaleria: imagens.length,
+    produtoId: produto.id,
+    varianteId: variante.id,
+  });
 
   const definirPrincipal = useDefinirMidiaPrincipal(produto.id);
   const reordenar = useReordenarMidias(produto.id);
   const remover = useRemoverMidia(produto.id);
   const [ordemNaoSalva, setOrdemNaoSalva] = useState<string[] | null>(null);
   const ocupadoRef = useRef(false);
-  // M4.1 — resposta que chega depois de a tela sair não vira aviso na tela de outro produto.
+  // Resposta que chega depois de a tela sair não vira aviso na tela de outro produto.
   const montado = useMontado();
 
   async function salvarOrdem(ids: string[]) {
     if (ocupadoRef.current) return;
     ocupadoRef.current = true;
     try {
-      await reordenar.mutateAsync(ids);
+      await reordenar.mutateAsync({ varianteId: variante.id, midiaIds: ids });
       setOrdemNaoSalva(null);
       if (montado.current) toast.success("Ordem das fotos salva.");
     } catch (erro) {
@@ -84,7 +145,7 @@ export function GaleriaFotosProduto({
     ocupadoRef.current = true;
     try {
       await definirPrincipal.mutateAsync(midiaId);
-      if (montado.current) toast.success("Foto principal atualizada.");
+      if (montado.current) toast.success(`Foto principal de ${variante.cor} atualizada.`);
     } catch (erro) {
       if (montado.current)
         toast.error(mensagemDeErro(erro, "Não foi possível definir a foto principal."));
@@ -95,8 +156,15 @@ export function GaleriaFotosProduto({
 
   async function removerFoto(midiaId: string) {
     try {
-      await remover.mutateAsync(midiaId);
-      if (montado.current) toast.success("Foto removida da galeria.");
+      const resposta = await remover.mutateAsync(midiaId);
+      if (!montado.current) return;
+      if (resposta.arquivoPendente) {
+        toast.warning(
+          "A foto saiu da galeria, mas o arquivo ainda não foi apagado do armazenamento. Tente remover de novo mais tarde.",
+        );
+      } else {
+        toast.success("Foto removida.");
+      }
     } catch (erro) {
       const f = classificarErroMidia(erro, "reconciliacao");
       if (montado.current) toast.error(f.mensagem || "Não foi possível remover a foto.");
@@ -105,43 +173,23 @@ export function GaleriaFotosProduto({
   }
 
   return (
-    <div className="space-y-4" aria-label="Galeria de fotos do produto">
+    <section
+      className="space-y-3 rounded-xl border border-border p-4"
+      aria-label={`Fotos da cor ${variante.cor}`}
+      data-variante-id={variante.id}
+    >
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Images aria-hidden className="size-4 text-muted-foreground" />
-        <span>
-          <strong>{imagens.length}</strong> de {LIMITE_IMAGENS} fotos na galeria
+        <h3 className="font-medium">{variante.cor}</h3>
+        <span className="text-muted-foreground">
+          <strong>{imagens.length}</strong> de {LIMITE_IMAGENS} fotos
         </span>
-        {videos > 0 ? (
-          <Badge variant="outline">
-            {videos === 1 ? "1 vídeo" : `${videos} vídeos`} (gerenciado em outra etapa)
-          </Badge>
-        ) : null}
       </div>
 
-      {isPending ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Loader2 aria-hidden className="size-4 animate-spin" /> Carregando galeria…
-        </p>
-      ) : isError ? (
-        <Alert variant="destructive" role="alert">
-          <AlertTriangle aria-hidden className="size-4" />
-          <AlertTitle>Não foi possível carregar a galeria</AlertTitle>
-          <AlertDescription>
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              className="h-auto p-0"
-              onClick={() => void refetch()}
-            >
-              Tentar novamente
-            </Button>
-          </AlertDescription>
-        </Alert>
-      ) : imagens.length > 0 ? (
+      {imagens.length > 0 ? (
         <ul
           className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4"
-          aria-label="Fotos da galeria"
+          aria-label={`Fotos de ${variante.cor}`}
         >
           {imagens.map((m, i) => (
             <CartaoFoto
@@ -149,13 +197,13 @@ export function GaleriaFotosProduto({
               midia={m}
               posicao={i + 1}
               total={imagens.length}
-              principal={galeria?.midiaPrincipalId === m.id}
-              nomeProduto={produto.nome}
+              principal={principalId === m.id}
+              descricao={`${produto.nome} — ${variante.cor}`}
               ocupado={definirPrincipal.isPending || reordenar.isPending}
               onPrincipal={() => void marcarPrincipal(m.id)}
               onMover={(passo) => {
                 const vizinha = imagens[i + passo];
-                if (vizinha) void salvarOrdem(ordemComTroca(midias, m.id, vizinha.id));
+                if (vizinha) void salvarOrdem(ordemComTroca(imagens, m.id, vizinha.id));
               }}
               onSubstituir={(arquivo) => {
                 const itens = fila.adicionar([arquivo], m.id);
@@ -167,7 +215,7 @@ export function GaleriaFotosProduto({
         </ul>
       ) : (
         <p className="rounded-lg border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
-          A galeria ainda não tem fotos.
+          {variante.cor} ainda não tem fotos.
         </p>
       )}
 
@@ -200,44 +248,18 @@ export function GaleriaFotosProduto({
         </Alert>
       ) : null}
 
-      {legado.imagens.length > 0 ? (
-        <section
-          aria-label="Fotos antigas das variantes"
-          className="space-y-2 rounded-lg border border-border p-3"
-        >
-          <p className="text-sm font-medium">Fotos antigas (URLs cadastradas nas variantes)</p>
-          <p className="text-xs text-muted-foreground">
-            {imagens.length > 0
-              ? "Continuam guardadas nas variantes, mas, com fotos na galeria, a galeria passa a valer como principal."
-              : "Continuam valendo enquanto a galeria não tiver fotos. Elas são editadas nas variantes e não são convertidas nem apagadas."}
-          </p>
-          <ul className="flex flex-wrap gap-2">
-            {legado.imagens.map((f) => (
-              <li key={f.id} className="relative">
-                <ImagemComReserva
-                  src={f.url}
-                  alt={`Foto antiga de ${produto.nome}`}
-                  className="size-16 rounded-md border border-border object-cover"
-                />
-                {f.principal && imagens.length === 0 ? (
-                  <Badge className="absolute -top-2 left-1 gap-1 px-1 py-0 text-[0.6rem]">
-                    <Star aria-hidden className="size-2.5" /> Principal
-                  </Badge>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-
-      <PendenciasMidia produtoId={produto.id} nomeProduto={produto.nome} />
-      <SeletorFotos fila={fila} produtoId={produto.id} imagensNaGaleria={imagens.length} />
-    </div>
+      <SeletorFotos
+        fila={fila}
+        produtoId={produto.id}
+        imagensNaGaleria={imagens.length}
+        rotulo={variante.cor}
+      />
+    </section>
   );
 }
 
-/** `<img>` com reserva visual quando a imagem não carrega (URL externa fora do ar, por exemplo). */
-function ImagemComReserva({
+/** `<img>` com reserva visual quando a imagem não carrega (arquivo indisponível, por exemplo). */
+export function ImagemComReserva({
   src,
   alt,
   className,
@@ -268,7 +290,7 @@ function CartaoFoto({
   posicao,
   total,
   principal,
-  nomeProduto,
+  descricao,
   ocupado,
   onPrincipal,
   onMover,
@@ -279,7 +301,7 @@ function CartaoFoto({
   posicao: number;
   total: number;
   principal: boolean;
-  nomeProduto: string;
+  descricao: string;
   ocupado: boolean;
   onPrincipal: () => void;
   onMover: (passo: -1 | 1) => void;
@@ -297,7 +319,7 @@ function CartaoFoto({
       <div className="relative aspect-square overflow-hidden rounded-md bg-muted">
         <ImagemComReserva
           src={midia.url}
-          alt={`${nomeProduto} — foto ${posicao}`}
+          alt={`${descricao} — foto ${posicao}`}
           className="size-full object-cover"
         />
         {principal ? (
@@ -383,8 +405,8 @@ function CartaoFoto({
           titulo={`Remover a foto ${posicao}?`}
           descricao={
             principal
-              ? "Ela é a foto principal: depois de removida, a primeira foto restante passa a ser a principal."
-              : "A foto sai da galeria do produto."
+              ? "Ela é a foto principal desta cor: depois de removida, a primeira foto restante passa a ser a principal. O arquivo é apagado do armazenamento."
+              : "A foto sai da galeria desta cor e o arquivo é apagado do armazenamento."
           }
           confirmarLabel="Remover"
           onConfirm={onRemover}

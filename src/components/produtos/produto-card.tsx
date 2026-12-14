@@ -28,7 +28,8 @@ import {
 import { useDefinirNovidade, useDefinirPromocao } from "@/hooks/use-produtos";
 import { mensagemDeErro } from "@/services/api/client";
 import { formatarMoeda, formatarPercentual } from "@/utils/format";
-import { fotosDoProduto, lucroFinal, precoFinal } from "@/utils/produto";
+import { lucroFinal, precoFinal } from "@/utils/produto";
+import { fotoDaVariante } from "@/utils/galeria";
 import type { Produto } from "@/types/produto";
 
 export function ProdutoCardSkeleton() {
@@ -44,9 +45,15 @@ export function ProdutoCardSkeleton() {
   );
 }
 
-/** Carrossel leve: só troca o índice, sem bibliotecas nem animações pesadas. */
+/**
+ * Carrossel leve: só troca o índice, sem bibliotecas nem animações pesadas. Fase 7 — uma foto por cor: a principal da
+ * galeria de cada variante (a primeira é a capa do produto, a mesma do PDV).
+ */
 function GaleriaCard({ produto }: { produto: Produto }) {
-  const fotos = fotosDoProduto(produto);
+  const fotos = produto.variantes.flatMap((variante) => {
+    const url = fotoDaVariante(produto, variante);
+    return url ? [{ varianteId: variante.id, cor: variante.cor, url }] : [];
+  });
   const [indice, setIndice] = useState(0);
   const atual = fotos[Math.min(indice, fotos.length - 1)];
 

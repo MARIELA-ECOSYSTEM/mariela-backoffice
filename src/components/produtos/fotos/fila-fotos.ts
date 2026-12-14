@@ -13,7 +13,8 @@ import {
 } from "@/services/midia/envio-midia";
 import { LIMITES_GALERIA, type MidiaProduto, type TipoMidia } from "@/types/media";
 
-export const LIMITE_IMAGENS = LIMITES_GALERIA.image.maximoPorProduto;
+/** Fase 7 — fotos por VARIANTE (cada cor tem a sua galeria). */
+export const LIMITE_IMAGENS = LIMITES_GALERIA.image.maximo;
 
 /**
  * Envios simultâneos: 1 (sequencial). O fluxo M2 já admite um envio por produto de cada vez, o backend valida uma
@@ -87,21 +88,21 @@ const OCUPAM_VAGA: readonly EstadoItem[] = [
 /** Itens que podem ser tirados da fila (não estão no meio de uma requisição). */
 export const PODE_REMOVER: readonly EstadoItem[] = ["aguardando", "falhou", "concluida"];
 
-/** Vagas do tipo (`image`: 10; `video`: 1 — `LIMITES_GALERIA`), descontando a galeria e a fila. */
+/** Vagas do tipo (`image`: 10 por variante; `video`: 1 por produto — `LIMITES_GALERIA`), descontando a galeria e a fila. */
 export function vagasRestantes(
   naGaleria: number,
   fila: readonly ItemFila[],
   kind: TipoMidia = "image",
 ): number {
   const naFila = fila.filter((i) => !i.substituiMidiaId && OCUPAM_VAGA.includes(i.estado)).length;
-  return Math.max(0, LIMITES_GALERIA[kind].maximoPorProduto - naGaleria - naFila);
+  return Math.max(0, LIMITES_GALERIA[kind].maximo - naGaleria - naFila);
 }
 
 /** Texto da recusa por falta de vaga. */
 export function motivoSemVaga(kind: TipoMidia): string {
   return kind === "video"
     ? 'Limite de 1 vídeo por produto (contando o vídeo da galeria e os envios em andamento). Use "Substituir vídeo".'
-    : `Limite de ${LIMITE_IMAGENS} fotos por produto (contando as fotos da galeria e os envios em andamento).`;
+    : `Limite de ${LIMITE_IMAGENS} fotos por cor (contando as fotos desta galeria e os envios em andamento).`;
 }
 
 export function formatarTamanho(bytes: number): string {
@@ -275,7 +276,10 @@ export function proximoParaEnviar(fila: readonly ItemFila[], destino?: string): 
   );
 }
 
-/** Nova ordem COMPLETA (todas as mídias), trocando de lugar duas imagens vizinhas — o resto (inclusive vídeo) não se move. */
+/**
+ * Nova ordem COMPLETA das imagens recebidas (Fase 7: as de UMA variante), trocando de lugar duas vizinhas — as
+ * demais não se movem.
+ */
 export function ordemComTroca(midias: readonly MidiaProduto[], idA: string, idB: string): string[] {
   const ids = [...midias].sort((a, b) => a.ordem - b.ordem).map((m) => m.id);
   const i = ids.indexOf(idA);

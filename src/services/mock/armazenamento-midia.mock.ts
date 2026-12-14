@@ -26,7 +26,9 @@ export type FalhaSimuladaMidia =
   | "confirmacao-503"
   /** Confirma (grava a mídia na galeria) e responde 503: a resposta "se perde" — exige reconciliação. */
   | "confirmacao-gravar-e-503"
-  | "confirmacao-429";
+  | "confirmacao-429"
+  /** Fase 7 — a mídia sai da galeria, mas a exclusão do arquivo falha: o DELETE responde `arquivoPendente: true`. */
+  | "exclusao-503";
 
 interface Assinatura {
   chave: string;
@@ -70,7 +72,7 @@ export function simularFalhasDeMidia(falhas: FalhaSimuladaMidia[]): void {
 
 /** Consome a próxima falha simulada desta etapa, se houver (memória primeiro; depois o `localStorage` do app). */
 export function consumirFalha(
-  etapa: "solicitacao" | "envio" | "confirmacao",
+  etapa: "solicitacao" | "envio" | "confirmacao" | "exclusao",
 ): FalhaSimuladaMidia | null {
   const i = falhasEmMemoria.findIndex((f) => f.startsWith(`${etapa}-`));
   if (i >= 0) return falhasEmMemoria.splice(i, 1)[0]!;
@@ -100,6 +102,13 @@ export function assinarEnvioMock(uploadId: string, assinatura: Assinatura): stri
 
 export function objetoMock(chave: string): ObjetoArmazenado | null {
   return objetos.get(chave) ?? null;
+}
+
+/** Fase 7 — exclui o objeto (idempotente, como no R2). `false` = falha simulada (`exclusao-503`): o objeto fica. */
+export function excluirObjetoMock(chave: string): boolean {
+  if (consumirFalha("exclusao") === "exclusao-503") return false;
+  objetos.delete(chave);
+  return true;
 }
 
 const normalizar = (headers: Record<string, string>) =>

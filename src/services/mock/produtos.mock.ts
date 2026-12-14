@@ -9,13 +9,7 @@ import { facetasProduto } from "@/lib/filtros/produtos-facetas";
 import type { ApiFieldError } from "@/types/api";
 import { agora, calcularMargem, clonar, db, gerarId, precoFinal, recalcularProduto } from "./db";
 import { proximoCodigo } from "./sequencias";
-import type {
-  FotoPrincipalRequest,
-  NovidadeRequest,
-  Produto,
-  ProdutoPayload,
-  PromocaoRequest,
-} from "@/types/produto";
+import type { NovidadeRequest, Produto, ProdutoPayload, PromocaoRequest } from "@/types/produto";
 
 /** Espelha `@IsNumber({ maxDecimalPlaces: 2 })` do backend (class-validator). */
 function temAteDuasCasasDecimais(valor: number): boolean {
@@ -132,9 +126,9 @@ export function registerProdutosMocks(): void {
       ehPromocao: false,
       precoPromocional: null,
       quantidadeTotal: 0,
-      fotoPrincipalVarianteId: null,
       estoqueZeradoEm: agora(),
       variantes: [],
+      midias: [],
       criadoEm: agora(),
       atualizadoEm: agora(),
     };
@@ -181,22 +175,6 @@ export function registerProdutosMocks(): void {
     if (index < 0) throw ApiError.notFound("Produto não encontrado.");
     db.produtos.splice(index, 1);
     return { data: { id: params["id"]! } };
-  });
-
-  registerMock("PATCH", "/produtos/:id/foto-principal", ({ params, body }) => {
-    const produto = encontrarProduto(params["id"]!);
-    const payload = (body ?? {}) as FotoPrincipalRequest;
-    const varianteId = payload.varianteId ?? null;
-    if (varianteId) {
-      const variante = produto.variantes.find((item) => item.id === varianteId);
-      if (!variante?.foto)
-        throw ApiError.validation("Dados inválidos.", [
-          { field: "varianteId", message: "A variante selecionada não possui foto." },
-        ]);
-    }
-    produto.fotoPrincipalVarianteId = varianteId;
-    produto.atualizadoEm = agora();
-    return { data: clonar(produto) };
   });
 
   registerMock("PATCH", "/produtos/:id/novidade", ({ params, body }) => {
