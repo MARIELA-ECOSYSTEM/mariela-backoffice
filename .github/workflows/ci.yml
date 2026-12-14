@@ -81,10 +81,12 @@ jobs:
   interface:
     name: Testes de interface (Playwright + Chrome, backend falso)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # Etapa 6.1 — 25 → 30 min: um passo a mais (endereco-cliente.ui.mjs, ~2–3 min com o aquecimento do Vite).
+    timeout-minutes: 30
     # Fase 22.8.9.9.5 (M3.1) — dois arquivos, cada um no seu passo: `cancelamento.ui.mjs` (Vite na porta 5317) e
     # `galeria.ui.mjs` (galeria de fotos do produto, porta 5318). Os dois seguem o mesmo modelo descrito abaixo.
     # Fase 22.8.9.9.7 — terceiro passo: `csp.ui.mjs` (CSP do bundle desktop, porta 5319; ver o passo).
+    # Etapa 6.1 — `endereco-cliente.ui.mjs` (porta 5321; ver o passo).
     # Sem VITE_* aqui de propósito: `tests/ui/cancelamento.ui.mjs` sobe o Vite com `VITE_USE_MOCK_API=false` e
     # `VITE_API_URL` apontando para um caminho FICTÍCIO na própria origem, atende toda a API com um backend falso em
     # memória e ABORTA qualquer requisição do navegador para fora de `localhost` (o teste falha se houver chamada de
@@ -138,6 +140,12 @@ jobs:
       - name: Testes de interface (WhatsApp via wa.me)
         if: ${{ !cancelled() }}
         run: node --test --test-concurrency=1 tests/ui/whatsapp.ui.mjs
+
+      # Etapa 6.1 — endereço do cliente: ficha com e sem endereço, inclusão, edição, remoção, validações e erros 400/500
+      # da API. Backend falso em memória na própria origem (porta 5321) com as mesmas regras da API; nada externo.
+      - name: Testes de interface (endereço do cliente)
+        if: ${{ !cancelled() }}
+        run: node --test --test-concurrency=1 tests/ui/endereco-cliente.ui.mjs
 
       # Fase 22.8.9.9.7 — Content Security Policy do app desktop, no BUNDLE DE PRODUÇÃO. O próprio teste gera o bundle
       # com `bun --no-env-file run build:desktop` (o MESMO comando do `beforeBuildCommand` do Tauri; é o único build deste

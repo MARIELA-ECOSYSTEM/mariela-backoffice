@@ -11,6 +11,7 @@ import { historicoDoFornecedor } from "./fornecedores-historico.seed";
 import { vendasDoCliente } from "./clientes-vendas.seed";
 import { proximoCodigo } from "./sequencias";
 import { normalizarTelefone } from "@/utils/cliente";
+import { validarEnderecoPayload } from "@/utils/endereco-cliente";
 import { ApiError, type ApiFieldError } from "@/types/api";
 import type { Cliente, ClientePayload } from "@/types/cliente";
 import type { EnderecoFornecedor, Fornecedor, FornecedorPayload } from "@/types/fornecedor";
@@ -134,6 +135,8 @@ function registrarClientes(): void {
     const telefone = texto(payload.telefone);
     if (!nome) errors.push({ field: "nome", message: "Nome é obrigatório." });
     if (!telefone) errors.push({ field: "telefone", message: "Telefone é obrigatório." });
+    const endereco = validarEnderecoPayload(payload.endereco);
+    errors.push(...endereco.erros);
     validar(errors);
     validarTelefoneCliente(telefone);
 
@@ -146,6 +149,7 @@ function registrarClientes(): void {
       telefone,
       dataNascimento: texto(payload.dataNascimento) || null,
       observacao: texto(payload.observacao),
+      endereco: endereco.endereco,
       criadoEm: agora(),
       atualizadoEm: agora(),
       compras: 0,
@@ -164,6 +168,8 @@ function registrarClientes(): void {
     const telefone = texto(payload.telefone);
     if (!nome) errors.push({ field: "nome", message: "Nome é obrigatório." });
     if (!telefone) errors.push({ field: "telefone", message: "Telefone é obrigatório." });
+    const endereco = validarEnderecoPayload(payload.endereco);
+    errors.push(...endereco.erros);
     validar(errors);
     validarTelefoneCliente(telefone, cliente.id);
 
@@ -172,6 +178,8 @@ function registrarClientes(): void {
     cliente.telefone = telefone;
     cliente.dataNascimento = texto(payload.dataNascimento) || null;
     cliente.observacao = texto(payload.observacao);
+    // Mesmo contrato da API: PUT é o cadastro completo — endereço ausente/null remove o gravado.
+    cliente.endereco = endereco.endereco;
     cliente.atualizadoEm = agora();
     return { data: clonar(cliente) };
   });

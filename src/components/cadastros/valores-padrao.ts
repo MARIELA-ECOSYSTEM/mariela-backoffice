@@ -10,6 +10,7 @@ import type { ClienteFormValues } from "./cliente-dialog";
 import type { FornecedorFormValues } from "./fornecedor-dialog";
 import type { PeriodoFormValues } from "./periodo-dialog";
 import type { VendedorFormValues } from "./vendedor-dialog";
+import { ENDERECO_FORM_VAZIO } from "@/utils/endereco-cliente";
 
 export const ADQUIRENTE_VALORES_PADRAO: AdquirenteFormValues = {
   nome: "",
@@ -24,6 +25,7 @@ export const CLIENTE_VALORES_PADRAO: ClienteFormValues = {
   telefone: "",
   dataNascimento: "",
   observacao: "",
+  endereco: { ...ENDERECO_FORM_VAZIO },
 };
 
 export const FORNECEDOR_VALORES_PADRAO: FornecedorFormValues = {

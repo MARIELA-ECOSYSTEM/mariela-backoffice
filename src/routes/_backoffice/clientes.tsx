@@ -47,6 +47,7 @@ import {
   semCompraDesde,
   type OrdenacaoCliente,
 } from "@/utils/cliente";
+import { enderecoParaFormulario, enderecoParaPayload } from "@/utils/endereco-cliente";
 import type { Cliente } from "@/types/cliente";
 
 export const Route = createFileRoute("/_backoffice/clientes")({
@@ -157,15 +158,23 @@ function ClientesPage() {
   const paginaAtual = Math.min(pagina, totalPaginas);
   const visiveis = filtrados.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA);
 
-  const valoresIniciais: ClienteFormValues = emEdicao
-    ? {
-        nome: emEdicao.nome,
-        foto: emEdicao.foto ?? "",
-        telefone: formatarTelefone(emEdicao.telefone),
-        dataNascimento: emEdicao.dataNascimento?.slice(0, 10) ?? "",
-        observacao: emEdicao.observacao,
-      }
-    : CLIENTE_VALORES_PADRAO;
+  // Etapa 6.1 — memorizado por cliente em edição: o diálogo faz `form.reset(valoresIniciais)` sempre que esta
+  // referência muda. Recriado a cada render, o re-render causado pela falha da mutação resetava o formulário,
+  // apagando o que a pessoa digitou e os erros de campo devolvidos pela API (ex.: `endereco.cep`).
+  const valoresIniciais = useMemo<ClienteFormValues>(
+    () =>
+      emEdicao
+        ? {
+            nome: emEdicao.nome,
+            foto: emEdicao.foto ?? "",
+            telefone: formatarTelefone(emEdicao.telefone),
+            dataNascimento: emEdicao.dataNascimento?.slice(0, 10) ?? "",
+            observacao: emEdicao.observacao,
+            endereco: enderecoParaFormulario(emEdicao.endereco),
+          }
+        : CLIENTE_VALORES_PADRAO,
+    [emEdicao],
+  );
 
   function abrirNovo() {
     setEmEdicao(null);
@@ -179,6 +188,8 @@ function ClientesPage() {
       telefone: valores.telefone,
       dataNascimento: valores.dataNascimento || null,
       observacao: valores.observacao,
+      // Etapa 6.1 — nenhum campo preenchido = `null`; no PUT (cadastro completo) isso remove o endereço gravado.
+      endereco: enderecoParaPayload(valores.endereco),
     };
     try {
       if (emEdicao) await atualizar.mutateAsync({ id: emEdicao.id, payload });

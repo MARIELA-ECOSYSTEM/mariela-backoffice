@@ -1005,6 +1005,29 @@ export function seedClientes(): Cliente[] {
         ? null
         : nascimento(cliente.aniversarioEmDias, cliente.anoNascimento),
     observacao: cliente.observacao,
+    // Etapa 6.1 — dados de demonstração: um cliente com endereço completo, um só com cidade/UF, os demais sem.
+    endereco:
+      indice === 0
+        ? {
+            cidade: "João Pessoa",
+            estado: "PB",
+            bairro: "Tambaú",
+            logradouro: "Av. Almirante Tamandaré",
+            numero: "100",
+            cep: "58039-010",
+            complemento: "Apto 201",
+          }
+        : indice === 1
+          ? {
+              cidade: "Campina Grande",
+              estado: "PB",
+              bairro: null,
+              logradouro: null,
+              numero: null,
+              cep: null,
+              complemento: null,
+            }
+          : null,
     criadoEm: iso(cliente.diasCadastro),
     atualizadoEm: iso(Math.max(0, cliente.diasCadastro - 2)),
     // Agregados recalculados pela camada de dados a partir das vendas.

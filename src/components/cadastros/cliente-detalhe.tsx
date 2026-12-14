@@ -14,6 +14,7 @@ import { useVendasDoCliente } from "@/hooks/use-cadastros";
 import { formatarData, formatarMoeda } from "@/utils/format";
 import { rotuloForma } from "@/utils/forma-pagamento";
 import { formatarTelefone, idade, numeroWhatsapp, rotuloUltimaCompra } from "@/utils/cliente";
+import { linhasEndereco } from "@/utils/endereco-cliente";
 import { LABEL_STATUS_VENDA } from "@/types/venda";
 import type { Cliente } from "@/types/cliente";
 
@@ -106,6 +107,27 @@ export function ClienteDetalhe({
               <Linha rotulo="Cadastro" valor={formatarData(cliente.criadoEm)} />
               <Linha rotulo="Observação" valor={cliente.observacao} />
             </dl>
+
+            <div>
+              <p className="text-eyebrow mb-3">Endereço</p>
+              {cliente.endereco ? (
+                <address
+                  data-testid="cliente-endereco"
+                  className="space-y-0.5 rounded-lg border border-border bg-surface/60 px-3 py-2.5 text-sm not-italic text-foreground/90"
+                >
+                  {linhasEndereco(cliente.endereco).map((linha) => (
+                    <p key={linha}>{linha}</p>
+                  ))}
+                </address>
+              ) : (
+                <p
+                  data-testid="cliente-sem-endereco"
+                  className="rounded-lg border border-dashed border-border px-4 py-3 text-center text-sm text-muted-foreground"
+                >
+                  Nenhum endereço cadastrado.
+                </p>
+              )}
+            </div>
 
             <div>
               <p className="text-eyebrow mb-3">Histórico de compras</p>
