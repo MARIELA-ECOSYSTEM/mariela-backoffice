@@ -40,7 +40,8 @@ page.on("requestfailed", (req) => {
 });
 page.on("response", (res) => {
   if (res.status() >= 500) redeErros.push(`${res.status()} ${res.request().method()} ${res.url()}`);
-  if (res.status() >= 400 && res.status() < 500) respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
+  if (res.status() >= 400 && res.status() < 500)
+    respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
 });
 
 async function tokenAtual() {
@@ -55,7 +56,11 @@ async function api(path, opts) {
   const token = await tokenAtual();
   return fetch(`${API}${path}`, {
     ...opts,
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(opts?.headers ?? {}) },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(opts?.headers ?? {}),
+    },
   });
 }
 
@@ -89,7 +94,11 @@ await tentar("login-valido", async () => {
 await tentar("probe-whatsapp-endpoint", async () => {
   const resp = await api("/integracoes/whatsapp/mensagens", {
     method: "POST",
-    body: JSON.stringify({ clienteId: "000000000000000000000000", telefone: "83999999999", mensagem: "probe" }),
+    body: JSON.stringify({
+      clienteId: "000000000000000000000000",
+      telefone: "83999999999",
+      mensagem: "probe",
+    }),
   });
   log(
     "probe-whatsapp-endpoint",
@@ -100,8 +109,14 @@ await tentar("probe-whatsapp-endpoint", async () => {
 
 // ================= SEED: produto + categoria/cor para os candidatos de Produto =================
 await tentar("seed-config-produto", async () => {
-  const r = await api("/configuracoes/categorias", { method: "POST", body: JSON.stringify({ valor: `${TAG}-Categoria` }) });
-  const r2 = await api("/configuracoes/cores", { method: "POST", body: JSON.stringify({ valor: `${TAG}-Cor` }) });
+  const r = await api("/configuracoes/categorias", {
+    method: "POST",
+    body: JSON.stringify({ valor: `${TAG}-Categoria` }),
+  });
+  const r2 = await api("/configuracoes/cores", {
+    method: "POST",
+    body: JSON.stringify({ valor: `${TAG}-Cor` }),
+  });
   log("seed-config-produto", r.ok && r2.ok, `categoria=${r.status} cor=${r2.status}`);
 });
 
@@ -129,7 +144,9 @@ await tentar("cand1-duplo-submit-ativar-promocao", async () => {
   await page.waitForSelector("#precoPromocional", { timeout: 5000 });
   await page.fill("#precoPromocional", "80");
 
-  const captura = contadorRequests((req) => req.url().includes("/promocao") && req.method() === "PATCH");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/promocao") && req.method() === "PATCH",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Ativar promoção")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -150,7 +167,9 @@ await tentar("cand2-duplo-clique-desativar-promocao-lista", async () => {
   await page.click(`[aria-label="Ações de ${nomeProduto}"]`);
   await page.waitForTimeout(200);
 
-  const captura = contadorRequests((req) => req.url().includes("/promocao") && req.method() === "PATCH");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/promocao") && req.method() === "PATCH",
+  );
   const item = page.locator('div[role="menuitem"]:has-text("Desativar promoção")');
   const statusCliques = await cliqueDuploForcado(item);
   await page.waitForTimeout(1500);
@@ -159,7 +178,9 @@ await tentar("cand2-duplo-clique-desativar-promocao-lista", async () => {
   await page.reload({ waitUntil: "networkidle" });
   await page.click(`[aria-label="Ações de ${nomeProduto}"]`);
   await page.waitForTimeout(200);
-  const ofereceAtivar = await page.locator('div[role="menuitem"]:has-text("Ativar promoção")').count();
+  const ofereceAtivar = await page
+    .locator('div[role="menuitem"]:has-text("Ativar promoção")')
+    .count();
   await page.keyboard.press("Escape").catch(() => {});
 
   log(
@@ -174,7 +195,9 @@ await tentar("cand3-duplo-clique-alternar-novidade", async () => {
   await page.click(`[aria-label="Ações de ${nomeProduto}"]`);
   await page.waitForTimeout(200);
 
-  const captura = contadorRequests((req) => req.url().includes("/novidade") && req.method() === "PATCH");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/novidade") && req.method() === "PATCH",
+  );
   const item = page.locator('div[role="menuitem"]:has-text("Marcar como novidade")');
   const statusCliques = await cliqueDuploForcado(item);
   await page.waitForTimeout(1500);
@@ -183,7 +206,9 @@ await tentar("cand3-duplo-clique-alternar-novidade", async () => {
   await page.reload({ waitUntil: "networkidle" });
   await page.click(`[aria-label="Ações de ${nomeProduto}"]`);
   await page.waitForTimeout(200);
-  const ofereceRemover = await page.locator('div[role="menuitem"]:has-text("Remover marca de novidade")').count();
+  const ofereceRemover = await page
+    .locator('div[role="menuitem"]:has-text("Remover marca de novidade")')
+    .count();
   await page.keyboard.press("Escape").catch(() => {});
 
   log(
@@ -201,12 +226,17 @@ await tentar("seed-variante-tamanho", async () => {
   await page.click("#cor");
   await page.click(`[role="option"]:has-text("${TAG}-Cor")`);
   await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/variantes") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/variantes") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Adicionar")'),
   ]);
   await page.waitForTimeout(500);
 
-  const r1 = await api("/configuracoes/tamanhos", { method: "POST", body: JSON.stringify({ valor: `${TAG}-M` }) });
+  const r1 = await api("/configuracoes/tamanhos", {
+    method: "POST",
+    body: JSON.stringify({ valor: `${TAG}-M` }),
+  });
   log("seed-variante-tamanho", r1.ok, `tamanhoConfig=${r1.status}`);
 });
 
@@ -219,7 +249,9 @@ await tentar("seed-tamanho-M", async () => {
   await page.fill("#quantidade", "5");
   await page.waitForTimeout(400);
   await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Adicionar")'),
   ]);
   await page.waitForTimeout(500);
@@ -236,7 +268,9 @@ await tentar("cand5-duplo-clique-estoque-saida", async () => {
   await page.fill("#motivo", "Teste E2E 20.18");
   await page.waitForTimeout(400);
 
-  const captura = contadorRequests((req) => req.url().includes("/estoque/saida") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/estoque/saida") && req.method() === "POST",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Registrar saída")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -263,12 +297,17 @@ await tentar("cand6-duplo-clique-marcar-foto-principal", async () => {
   await page.waitForSelector("#foto", { timeout: 5000 });
   await page.fill("#foto", "https://exemplo.com/foto-e2e-2018-a.jpg");
   await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/variantes/") && r.request().method() === "PUT", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/variantes/") && r.request().method() === "PUT", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Salvar")'),
   ]);
   await page.waitForTimeout(500);
 
-  const r1 = await api("/configuracoes/cores", { method: "POST", body: JSON.stringify({ valor: `${TAG}-Cor2` }) });
+  const r1 = await api("/configuracoes/cores", {
+    method: "POST",
+    body: JSON.stringify({ valor: `${TAG}-Cor2` }),
+  });
   if (!r1.ok) throw new Error("falha ao semear 2a cor");
   await page.reload({ waitUntil: "networkidle" });
   await page.locator('button:has-text("Adicionar variante")').first().click();
@@ -278,7 +317,9 @@ await tentar("cand6-duplo-clique-marcar-foto-principal", async () => {
   await page.fill("#foto", "https://exemplo.com/foto-e2e-2018-b.jpg");
   await page.waitForTimeout(400);
   await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/variantes") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/variantes") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Adicionar")'),
   ]);
   await page.waitForTimeout(500);
@@ -289,7 +330,9 @@ await tentar("cand6-duplo-clique-marcar-foto-principal", async () => {
   const botao = page.locator('button:has-text("Definir como imagem principal")');
   await botao.waitFor({ state: "visible", timeout: 5000 });
 
-  const captura = contadorRequests((req) => req.url().includes("/foto-principal") && req.method() === "PATCH");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/foto-principal") && req.method() === "PATCH",
+  );
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
   captura.parar();
@@ -314,7 +357,9 @@ await tentar("cand7-duplo-clique-excluir-produto-confirmdialog", async () => {
   await page.locator('button:has-text("Excluir")').first().click();
   await page.waitForSelector('[role="alertdialog"]', { timeout: 5000 });
 
-  const captura = contadorRequests((req) => req.url().endsWith(`/produtos/${produtoId}`) && req.method() === "DELETE");
+  const captura = contadorRequests(
+    (req) => req.url().endsWith(`/produtos/${produtoId}`) && req.method() === "DELETE",
+  );
   const botao = page.locator('[role="alertdialog"] button:has-text("Excluir")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -329,11 +374,23 @@ await tentar("cand7-duplo-clique-excluir-produto-confirmdialog", async () => {
 
 // ================= LIMPEZA =================
 await tentar("limpeza-config", async () => {
-  const r1 = await api(`/configuracoes/categorias/${encodeURIComponent(`${TAG}-Categoria`)}`, { method: "DELETE" });
-  const r2 = await api(`/configuracoes/cores/${encodeURIComponent(`${TAG}-Cor`)}`, { method: "DELETE" });
-  const r3 = await api(`/configuracoes/tamanhos/${encodeURIComponent(`${TAG}-M`)}`, { method: "DELETE" });
-  const r4 = await api(`/configuracoes/cores/${encodeURIComponent(`${TAG}-Cor2`)}`, { method: "DELETE" });
-  log("limpeza-config", r1.ok && r2.ok && r3.ok, `categoria=${r1.ok} cor=${r2.ok} tamanho=${r3.ok} cor2=${r4.ok}`);
+  const r1 = await api(`/configuracoes/categorias/${encodeURIComponent(`${TAG}-Categoria`)}`, {
+    method: "DELETE",
+  });
+  const r2 = await api(`/configuracoes/cores/${encodeURIComponent(`${TAG}-Cor`)}`, {
+    method: "DELETE",
+  });
+  const r3 = await api(`/configuracoes/tamanhos/${encodeURIComponent(`${TAG}-M`)}`, {
+    method: "DELETE",
+  });
+  const r4 = await api(`/configuracoes/cores/${encodeURIComponent(`${TAG}-Cor2`)}`, {
+    method: "DELETE",
+  });
+  log(
+    "limpeza-config",
+    r1.ok && r2.ok && r3.ok,
+    `categoria=${r1.ok} cor=${r2.ok} tamanho=${r3.ok} cor2=${r4.ok}`,
+  );
 });
 
 // ================= REDE DE SEGURANÇA: VARREDURA FINAL POR RESÍDUOS =================
@@ -359,7 +416,9 @@ await tentar("rede-seguranca-varredura-final", async () => {
   log(
     "rede-seguranca-varredura-final",
     achados.length === 0,
-    achados.length === 0 ? "nenhum resíduo encontrado" : `resíduos encontrados e removidos: ${JSON.stringify(achados)}`,
+    achados.length === 0
+      ? "nenhum resíduo encontrado"
+      : `resíduos encontrados e removidos: ${JSON.stringify(achados)}`,
   );
 });
 
@@ -367,11 +426,26 @@ await tentar("rede-seguranca-varredura-final", async () => {
 await tentar("verificacao-caixa-nenhum-aberto", async () => {
   const resp = await api("/caixas/atual");
   const json = await resp.json();
-  log("verificacao-caixa-nenhum-aberto", json.data === null, `caixas/atual=${JSON.stringify(json.data)}`);
+  log(
+    "verificacao-caixa-nenhum-aberto",
+    json.data === null,
+    `caixas/atual=${JSON.stringify(json.data)}`,
+  );
 });
 
 console.log("--- console errors capturados:", consoleErros.length, JSON.stringify(consoleErros));
-console.log("--- erros de rede (>=500 ou requestfailed):", redeErros.length, JSON.stringify(redeErros));
-console.log("--- respostas 4xx (diagnóstico):", respostas4xx.length, JSON.stringify(respostas4xx, null, 2));
-fs.writeFileSync("e2e/.resultado-2018.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+console.log(
+  "--- erros de rede (>=500 ou requestfailed):",
+  redeErros.length,
+  JSON.stringify(redeErros),
+);
+console.log(
+  "--- respostas 4xx (diagnóstico):",
+  respostas4xx.length,
+  JSON.stringify(respostas4xx, null, 2),
+);
+fs.writeFileSync(
+  "e2e/.resultado-2018.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 await browser.close();

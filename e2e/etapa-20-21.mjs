@@ -39,7 +39,8 @@ page.on("requestfailed", (req) => {
 });
 page.on("response", (res) => {
   if (res.status() >= 500) redeErros.push(`${res.status()} ${res.request().method()} ${res.url()}`);
-  if (res.status() >= 400 && res.status() < 500) respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
+  if (res.status() >= 400 && res.status() < 500)
+    respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
 });
 
 async function tokenAtual() {
@@ -54,7 +55,11 @@ async function api(path, opts) {
   const token = await tokenAtual();
   return fetch(`${API}${path}`, {
     ...opts,
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(opts?.headers ?? {}) },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(opts?.headers ?? {}),
+    },
   });
 }
 async function cliqueDuploForcado(locator) {
@@ -77,7 +82,11 @@ function contadorRequests(matcher) {
 await tentar("probe-whatsapp-endpoint", async () => {
   const resp = await api("/integracoes/whatsapp/mensagens", {
     method: "POST",
-    body: JSON.stringify({ clienteId: "000000000000000000000000", telefone: "83999999999", mensagem: "probe" }),
+    body: JSON.stringify({
+      clienteId: "000000000000000000000000",
+      telefone: "83999999999",
+      mensagem: "probe",
+    }),
   });
   log(
     "probe-whatsapp-endpoint",
@@ -92,7 +101,9 @@ await tentar("cand1-duplo-submit-login", async () => {
   await page.fill("#usuario", USUARIO_TESTE);
   await page.fill("#senha", SENHA_TESTE);
 
-  const captura = contadorRequests((req) => req.url().endsWith("/auth/login") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().endsWith("/auth/login") && req.method() === "POST",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Entrar")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -112,7 +123,9 @@ await tentar("cand2-duplo-clique-logout", async () => {
   await page.click('[aria-label="Menu do usuário"]');
   await page.waitForSelector('div[role="menuitem"]:has-text("Sair")', { timeout: 5000 });
 
-  const captura = contadorRequests((req) => req.url().endsWith("/auth/logout") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().endsWith("/auth/logout") && req.method() === "POST",
+  );
   const item = page.locator('div[role="menuitem"]:has-text("Sair")');
   const statusCliques = await cliqueDuploForcado(item);
   await page.waitForTimeout(1500);
@@ -137,7 +150,18 @@ await tentar("regressao-login-unico-apos-teste", async () => {
 });
 
 console.log("--- console errors capturados:", consoleErros.length, JSON.stringify(consoleErros));
-console.log("--- erros de rede (>=500 ou requestfailed):", redeErros.length, JSON.stringify(redeErros));
-console.log("--- respostas 4xx (diagnóstico):", respostas4xx.length, JSON.stringify(respostas4xx, null, 2));
-fs.writeFileSync("e2e/.resultado-2021.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+console.log(
+  "--- erros de rede (>=500 ou requestfailed):",
+  redeErros.length,
+  JSON.stringify(redeErros),
+);
+console.log(
+  "--- respostas 4xx (diagnóstico):",
+  respostas4xx.length,
+  JSON.stringify(respostas4xx, null, 2),
+);
+fs.writeFileSync(
+  "e2e/.resultado-2021.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 await browser.close();

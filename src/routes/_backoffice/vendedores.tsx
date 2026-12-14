@@ -35,11 +35,8 @@ import {
   PessoaGrid,
 } from "@/components/common/pessoa-card";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
-import {
-  VENDEDOR_VALORES_PADRAO,
-  VendedorDialog,
-  type VendedorFormValues,
-} from "@/components/cadastros/vendedor-dialog";
+import { VendedorDialog, type VendedorFormValues } from "@/components/cadastros/vendedor-dialog";
+import { VENDEDOR_VALORES_PADRAO } from "@/components/cadastros/valores-padrao";
 import { SenhaDialog, type SenhaFormValues } from "@/components/cadastros/senha-dialog";
 import { CodigoBadge } from "@/components/common/codigo-badge";
 import { BotaoWhatsapp } from "@/components/cadastros/botao-whatsapp";

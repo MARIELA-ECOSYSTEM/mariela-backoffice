@@ -72,17 +72,6 @@ const vendedorSchema = z
 
 export type VendedorFormValues = z.infer<typeof vendedorSchema>;
 
-export const VENDEDOR_VALORES_PADRAO: VendedorFormValues = {
-  nome: "",
-  foto: "",
-  telefone: "",
-  dataNascimento: "",
-  observacao: "",
-  senha: "",
-  confirmacaoSenha: "",
-  ativo: true,
-};
-
 export function VendedorDialog({
   open,
   onOpenChange,

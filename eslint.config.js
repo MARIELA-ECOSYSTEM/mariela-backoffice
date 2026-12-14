@@ -6,7 +6,8 @@ import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", ".output", ".vinxi"] },
+  // `src-tauri/target` é saída de build do Tauri/Cargo (ignorada pelo Git), como `dist` e `.output`: não é código-fonte.
+  { ignores: ["dist", ".output", ".vinxi", "src-tauri/target"] },
   {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],

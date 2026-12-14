@@ -10,6 +10,7 @@
     "build:desktop": "cross-env BUILD_TARGET=desktop vite build",
     "preview": "vite preview",
     "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",

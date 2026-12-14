@@ -61,18 +61,6 @@ const periodoSchema = z
 
 export type PeriodoFormValues = z.infer<typeof periodoSchema>;
 
-export const PERIODO_VALORES_PADRAO: PeriodoFormValues = {
-  nome: "",
-  descricao: "",
-  inicio: new Date().toISOString().slice(0, 10),
-  fim: new Date().toISOString().slice(0, 10),
-  ativo: true,
-  destaque: false,
-  banner: false,
-  fotoDestaque: "",
-  fotoBanner: "",
-};
-
 function PreviewImagem({
   url,
   proporcao,

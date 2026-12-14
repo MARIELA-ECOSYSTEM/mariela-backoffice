@@ -40,7 +40,8 @@ page.on("requestfailed", (req) => {
 });
 page.on("response", (res) => {
   if (res.status() >= 500) redeErros.push(`${res.status()} ${res.request().method()} ${res.url()}`);
-  if (res.status() >= 400 && res.status() < 500) respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
+  if (res.status() >= 400 && res.status() < 500)
+    respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
 });
 
 async function tokenAtual() {
@@ -122,7 +123,9 @@ await tentar("cenarioA-duplo-submit-adicionar-config", async () => {
   const input = page.locator('[aria-label="Adicionar em Categorias"]');
   await input.fill(valor);
 
-  const captura = contadorRequests((req) => req.url().includes("/configuracoes/categorias") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/configuracoes/categorias") && req.method() === "POST",
+  );
   const botao = page.locator('button:has-text("Adicionar")').last();
 
   const statusCliques = await cliqueDuploForcado(botao);
@@ -153,7 +156,11 @@ await tentar("seed-configuracoes", async () => {
   const c2 = await addItemLista("Cores", "Cores", `${TAG}-Cor`);
   const c3 = await addItemLista("Tamanhos", "Tamanhos", `${TAG}-M`);
   const c4 = await addItemLista("Tamanhos", "Tamanhos", `${TAG}-G`);
-  log("seed-configuracoes", c1 > 0 && c2 > 0 && c3 > 0 && c4 > 0, `categoria=${c1} cor=${c2} M=${c3} G=${c4}`);
+  log(
+    "seed-configuracoes",
+    c1 > 0 && c2 > 0 && c3 > 0 && c4 > 0,
+    `categoria=${c1} cor=${c2} M=${c3} G=${c4}`,
+  );
 });
 
 let produtoId = "";
@@ -176,7 +183,9 @@ await tentar("seed-produto-variante", async () => {
   await page.click("#cor");
   await page.click(`[role="option"]:has-text("${TAG}-Cor")`);
   await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/variantes") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/variantes") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Adicionar")'),
   ]);
   await page.waitForTimeout(500);
@@ -197,7 +206,9 @@ await tentar("cenarioB-duplo-submit-adicionar-tamanho", async () => {
   // teste (confirmado via diagnóstico com elementFromPoint nesta etapa).
   await page.waitForTimeout(400);
 
-  const captura = contadorRequests((req) => req.url().includes("/tamanhos") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/tamanhos") && req.method() === "POST",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Adicionar")');
   const statusCliques = await cliqueDuploForcado(botao);
   const desabilitadoLogoApos = await botao.isDisabled().catch(() => false);
@@ -224,7 +235,9 @@ await tentar("cenarioB-tamanho-G-para-estoque", async () => {
   await page.click(`[role="option"]:has-text("${TAG}-G")`);
   await page.fill("#quantidade", "3");
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Adicionar")'),
   ]);
   await page.waitForTimeout(500);
@@ -236,7 +249,9 @@ await tentar("cenarioB-duplo-submit-excluir-tamanho", async () => {
   await page.click(`button[aria-label="Excluir tamanho ${TAG}-M"]`);
   await page.waitForSelector('[role="alertdialog"]', { timeout: 5000 });
 
-  const captura = contadorRequests((req) => req.url().includes("/tamanhos/") && req.method() === "DELETE");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/tamanhos/") && req.method() === "DELETE",
+  );
   const botao = page.locator('[role="alertdialog"] button:has-text("Excluir")');
   const statusCliques = await cliqueDuploForcado(botao);
   const desabilitadoLogoApos = await botao.isDisabled().catch(() => false);
@@ -254,7 +269,10 @@ await tentar("cenarioB-duplo-submit-excluir-tamanho", async () => {
   );
 });
 
-fs.writeFileSync("e2e/.resultado-parcial-2015.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+fs.writeFileSync(
+  "e2e/.resultado-parcial-2015.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 console.log("--- checkpoint 1 salvo (cenários A e B) ---");
 
 // ================= CENÁRIO C: ESTOQUE — ENTRADA COM DUPLO CLIQUE =================
@@ -266,7 +284,9 @@ await tentar("cenarioC-duplo-submit-estoque-entrada", async () => {
   await page.fill("#quantidade", "4");
   await page.waitForTimeout(400);
 
-  const captura = contadorRequests((req) => req.url().includes("/estoque/entrada") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/estoque/entrada") && req.method() === "POST",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Registrar entrada")');
   const statusCliques = await cliqueDuploForcado(botao);
   const desabilitadoLogoApos = await botao.isDisabled().catch(() => false);
@@ -286,7 +306,9 @@ await tentar("cenarioC-duplo-submit-estoque-entrada", async () => {
 
 // ================= GROUND TRUTH: PRODUTO/VARIANTE/TAMANHO após A/B/C =================
 await tentar("ground-truth-produto", async () => {
-  const resp = await fetch(`${API}/produtos/${produtoId}`, { headers: { Authorization: `Bearer ${await tokenAtual()}` } });
+  const resp = await fetch(`${API}/produtos/${produtoId}`, {
+    headers: { Authorization: `Bearer ${await tokenAtual()}` },
+  });
   const json = await resp.json();
   const variante = json.data.variantes[0];
   const tamanhoG = variante.tamanhos.find((t) => t.tamanho === `${TAG}-G`);
@@ -298,14 +320,21 @@ await tentar("ground-truth-produto", async () => {
   );
 });
 
-fs.writeFileSync("e2e/.resultado-parcial-2015.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+fs.writeFileSync(
+  "e2e/.resultado-parcial-2015.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 console.log("--- checkpoint 2 salvo (cenário C) ---");
 
 // ================= CENÁRIO D: CAIXA — ABRIR / ENTRADA / FECHAR COM DUPLO CLIQUE =================
 await tentar("cenarioD-caixa-nenhum-aberto-antes", async () => {
   await page.goto(`${BASE}/caixa`, { waitUntil: "networkidle" });
   const temCaixaAberto = await page.locator('text="Caixa aberto"').count();
-  log("cenarioD-caixa-nenhum-aberto-antes", temCaixaAberto === 0, `ausente=${temCaixaAberto === 0}`);
+  log(
+    "cenarioD-caixa-nenhum-aberto-antes",
+    temCaixaAberto === 0,
+    `ausente=${temCaixaAberto === 0}`,
+  );
 });
 
 await tentar("cenarioD-duplo-submit-caixa-abrir", async () => {
@@ -313,7 +342,9 @@ await tentar("cenarioD-duplo-submit-caixa-abrir", async () => {
   await page.waitForSelector("#abertura-valor", { timeout: 5000 });
   await page.fill("#abertura-valor", "100");
 
-  const captura = contadorRequests((req) => req.url().endsWith("/caixas") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().endsWith("/caixas") && req.method() === "POST",
+  );
   const botao = page.locator('button:has-text("Abrir caixa")').last();
   const statusCliques = await cliqueDuploForcado(botao);
   const desabilitadoLogoApos = await botao.isDisabled().catch(() => false);
@@ -343,7 +374,9 @@ await tentar("cenarioD-duplo-submit-caixa-entrada", async () => {
   await page.click('button:has-text("Continuar")');
   await page.waitForTimeout(300);
 
-  const captura = contadorRequests((req) => req.url().includes("/entrada") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/entrada") && req.method() === "POST",
+  );
   const botao = page.locator('button:has-text("Confirmar")');
   const statusCliques = await cliqueDuploForcado(botao);
   const desabilitadoLogoApos = await botao.isDisabled().catch(() => false);
@@ -369,7 +402,9 @@ await tentar("cenarioD-duplo-submit-caixa-fechar", async () => {
   await page.click('button:has-text("Continuar")');
   await page.waitForTimeout(300);
 
-  const captura = contadorRequests((req) => req.url().includes("/fechamento") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/fechamento") && req.method() === "POST",
+  );
   const botao = page.locator('button:has-text("Confirmar fechamento")');
   const statusCliques = await cliqueDuploForcado(botao);
   const desabilitadoLogoApos = await botao.isDisabled().catch(() => false);
@@ -389,7 +424,9 @@ await tentar("cenarioD-duplo-submit-caixa-fechar", async () => {
 // aberto ao final da etapa, independentemente do resultado dos testes de UI.
 await tentar("cenarioD-rede-seguranca-fechar-se-necessario", async () => {
   const token = await tokenAtual();
-  const atualResp = await fetch(`${API}/caixas/atual`, { headers: { Authorization: `Bearer ${token}` } });
+  const atualResp = await fetch(`${API}/caixas/atual`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
   const atual = (await atualResp.json()).data;
   if (!atual) {
     log("cenarioD-rede-seguranca-fechar-se-necessario", true, "nenhum caixa aberto — nada a fazer");
@@ -408,15 +445,24 @@ await tentar("cenarioD-rede-seguranca-fechar-se-necessario", async () => {
 });
 
 await tentar("cenarioD-caixa-nenhum-aberto-depois", async () => {
-  const resp = await fetch(`${API}/caixas/atual`, { headers: { Authorization: `Bearer ${await tokenAtual()}` } });
+  const resp = await fetch(`${API}/caixas/atual`, {
+    headers: { Authorization: `Bearer ${await tokenAtual()}` },
+  });
   const json = await resp.json();
-  log("cenarioD-caixa-nenhum-aberto-depois", json.data === null, `caixas/atual=${JSON.stringify(json.data)}`);
+  log(
+    "cenarioD-caixa-nenhum-aberto-depois",
+    json.data === null,
+    `caixas/atual=${JSON.stringify(json.data)}`,
+  );
 });
 
 // ================= LIMPEZA =================
 await tentar("limpeza-produto", async () => {
   const token = await tokenAtual();
-  const resp = await fetch(`${API}/produtos/${produtoId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+  const resp = await fetch(`${API}/produtos/${produtoId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
   log("limpeza-produto", resp.ok, `httpStatus=${resp.status}`);
 });
 
@@ -429,7 +475,18 @@ await tentar("limpeza-configuracoes", async () => {
 });
 
 console.log("--- console errors capturados:", consoleErros.length, JSON.stringify(consoleErros));
-console.log("--- erros de rede (>=500 ou requestfailed):", redeErros.length, JSON.stringify(redeErros));
-console.log("--- respostas 4xx (diagnóstico):", respostas4xx.length, JSON.stringify(respostas4xx, null, 2));
-fs.writeFileSync("e2e/.resultado-2015.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+console.log(
+  "--- erros de rede (>=500 ou requestfailed):",
+  redeErros.length,
+  JSON.stringify(redeErros),
+);
+console.log(
+  "--- respostas 4xx (diagnóstico):",
+  respostas4xx.length,
+  JSON.stringify(respostas4xx, null, 2),
+);
+fs.writeFileSync(
+  "e2e/.resultado-2015.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 await browser.close();

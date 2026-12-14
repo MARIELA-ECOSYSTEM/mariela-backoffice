@@ -15,7 +15,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 
 /** Iniciais para o avatar (no máximo duas letras). */
-export function iniciais(nome: string): string {
+function iniciais(nome: string): string {
   const partes = nome
     .trim()
     .split(/\s+/)

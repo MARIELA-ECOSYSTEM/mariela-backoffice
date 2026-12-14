@@ -31,10 +31,10 @@ import { GridSkeleton, PessoaCard, PessoaGrid } from "@/components/common/pessoa
 import { CodigoBadge } from "@/components/common/codigo-badge";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import {
-  FORNECEDOR_VALORES_PADRAO,
   FornecedorDialog,
   type FornecedorFormValues,
 } from "@/components/cadastros/fornecedor-dialog";
+import { FORNECEDOR_VALORES_PADRAO } from "@/components/cadastros/valores-padrao";
 import { FornecedorHistoricoDialog } from "@/components/cadastros/fornecedor-historico-dialog";
 import { BotaoWhatsapp } from "@/components/cadastros/botao-whatsapp";
 import {

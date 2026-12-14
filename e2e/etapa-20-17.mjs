@@ -40,7 +40,8 @@ page.on("requestfailed", (req) => {
 });
 page.on("response", (res) => {
   if (res.status() >= 500) redeErros.push(`${res.status()} ${res.request().method()} ${res.url()}`);
-  if (res.status() >= 400 && res.status() < 500) respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
+  if (res.status() >= 400 && res.status() < 500)
+    respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
 });
 
 async function tokenAtual() {
@@ -55,7 +56,11 @@ async function api(path, opts) {
   const token = await tokenAtual();
   return fetch(`${API}${path}`, {
     ...opts,
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(opts?.headers ?? {}) },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(opts?.headers ?? {}),
+    },
   });
 }
 
@@ -92,7 +97,9 @@ await tentar("A1-duplo-submit-fornecedor-criar", async () => {
   await page.waitForSelector("#nome", { timeout: 5000 });
   await page.fill("#nome", `${TAG} Fornecedor`);
 
-  const captura = contadorRequests((req) => req.url().endsWith("/fornecedores") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().endsWith("/fornecedores") && req.method() === "POST",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Salvar")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -129,7 +136,9 @@ await tentar("A2-duplo-submit-vendedor-criar", async () => {
   await page.fill("#senha", "SenhaTeste2017!");
   await page.fill("#confirmacaoSenha", "SenhaTeste2017!");
 
-  const captura = contadorRequests((req) => req.url().endsWith("/vendedores") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().endsWith("/vendedores") && req.method() === "POST",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Salvar")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -146,7 +155,9 @@ await tentar("A2-duplo-submit-vendedor-criar", async () => {
 await tentar("B1-duplo-clique-vendedor-alternar-status", async () => {
   await page.click(`[aria-label="Ações de ${nomeVendedor}"]`);
   await page.waitForTimeout(200);
-  const captura = contadorRequests((req) => req.url().includes("/vendedores/") && ["PATCH", "PUT"].includes(req.method()));
+  const captura = contadorRequests(
+    (req) => req.url().includes("/vendedores/") && ["PATCH", "PUT"].includes(req.method()),
+  );
   const item = page.locator('div[role="menuitem"]:has-text("Inativar")');
   const statusCliques = await cliqueDuploForcado(item);
   await page.waitForTimeout(1500);
@@ -173,7 +184,9 @@ await tentar("VEND-duplo-submit-redefinir-senha", async () => {
   await page.fill("#nova-senha", "NovaSenha2017!");
   await page.fill("#nova-senha-confirmacao", "NovaSenha2017!");
 
-  const captura = contadorRequests((req) => req.url().includes("/vendedores/") && req.url().includes("senha"));
+  const captura = contadorRequests(
+    (req) => req.url().includes("/vendedores/") && req.url().includes("senha"),
+  );
   const botao = page.locator('button[type="submit"]:has-text("Salvar senha")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -199,7 +212,10 @@ await tentar("A2-limpeza", async () => {
   log("A2-limpeza", removidos >= 1, `removidos=${removidos}`);
 });
 
-fs.writeFileSync("e2e/.resultado-parcial-2017.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+fs.writeFileSync(
+  "e2e/.resultado-parcial-2017.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 console.log("--- checkpoint 1 salvo (Fornecedor, Vendedor) ---");
 
 // ================= CANDIDATO A3/B2: ADQUIRENTE — CRIAR / ALTERNAR STATUS =================
@@ -210,7 +226,9 @@ await tentar("A3-duplo-submit-adquirente-criar", async () => {
   await page.waitForSelector("#nome", { timeout: 5000 });
   await page.fill("#nome", nomeAdq);
 
-  const captura = contadorRequests((req) => req.url().endsWith("/adquirentes") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().endsWith("/adquirentes") && req.method() === "POST",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Salvar")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -226,7 +244,9 @@ await tentar("A3-duplo-submit-adquirente-criar", async () => {
 });
 
 await tentar("B2-duplo-clique-adquirente-alternar-status", async () => {
-  const captura = contadorRequests((req) => req.url().includes("/adquirentes/") && ["PATCH", "PUT"].includes(req.method()));
+  const captura = contadorRequests(
+    (req) => req.url().includes("/adquirentes/") && ["PATCH", "PUT"].includes(req.method()),
+  );
   const botao = page.locator('button[aria-label="Inativar adquirente"]');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -265,7 +285,9 @@ await tentar("A4-duplo-submit-campanha-criar", async () => {
   await page.fill("#inicio", "2026-01-01");
   await page.fill("#fim", "2026-02-01");
 
-  const captura = contadorRequests((req) => req.url().endsWith("/campanhas") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().endsWith("/campanhas") && req.method() === "POST",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Salvar")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -282,7 +304,9 @@ await tentar("A4-duplo-submit-campanha-criar", async () => {
 await tentar("B3-duplo-clique-campanha-alternar-status", async () => {
   await page.click(`[aria-label="Ações de ${nomeCampanha}"]`);
   await page.waitForTimeout(200);
-  const captura = contadorRequests((req) => req.url().includes("/campanhas/") && ["PATCH", "PUT"].includes(req.method()));
+  const captura = contadorRequests(
+    (req) => req.url().includes("/campanhas/") && ["PATCH", "PUT"].includes(req.method()),
+  );
   const item = page.locator('div[role="menuitem"]:has-text("Inativar")');
   const statusCliques = await cliqueDuploForcado(item);
   await page.waitForTimeout(1500);
@@ -313,7 +337,10 @@ await tentar("A4-limpeza", async () => {
   log("A4-limpeza", !corpo?.includes(nomeCampanha), "campanha removida");
 });
 
-fs.writeFileSync("e2e/.resultado-parcial-2017.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+fs.writeFileSync(
+  "e2e/.resultado-parcial-2017.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 console.log("--- checkpoint 2 salvo (Adquirente, Campanha) ---");
 
 // ================= CANDIDATO A5: CONFIGURAÇÃO DA LOJA =================
@@ -324,7 +351,9 @@ await tentar("A5-duplo-submit-configuracao-loja", async () => {
   nomeLojaOriginal = await page.locator("#nome").inputValue();
   await page.fill("#nome", `${nomeLojaOriginal} ${TAG}`);
 
-  const captura = contadorRequests((req) => req.url().endsWith("/configuracoes/loja") && ["PUT", "PATCH"].includes(req.method()));
+  const captura = contadorRequests(
+    (req) => req.url().endsWith("/configuracoes/loja") && ["PUT", "PATCH"].includes(req.method()),
+  );
   const botao = page.locator('button[type="submit"]:has-text("Salvar dados da loja")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -350,13 +379,23 @@ await tentar("A5-restaurar-nome-loja", async () => {
   });
   const confirmResp = await api("/configuracoes");
   const nomeAtual = (await confirmResp.json()).data.loja.nome;
-  log("A5-restaurar-nome-loja", restaurar.ok && nomeAtual === nomeLojaOriginal, `httpStatus=${restaurar.status} nomeEsperado="${nomeLojaOriginal}" nomeAtual="${nomeAtual}"`);
+  log(
+    "A5-restaurar-nome-loja",
+    restaurar.ok && nomeAtual === nomeLojaOriginal,
+    `httpStatus=${restaurar.status} nomeEsperado="${nomeLojaOriginal}" nomeAtual="${nomeAtual}"`,
+  );
 });
 
 // ================= CANDIDATO A6/A7: PRODUTO — CRIAR (cobre editar, ProdutoForm compartilhado) / VARIANTE — CRIAR =================
 await tentar("seed-config-produto", async () => {
-  const r = await api("/configuracoes/categorias", { method: "POST", body: JSON.stringify({ valor: `${TAG}-Categoria` }) });
-  const r2 = await api("/configuracoes/cores", { method: "POST", body: JSON.stringify({ valor: `${TAG}-Cor` }) });
+  const r = await api("/configuracoes/categorias", {
+    method: "POST",
+    body: JSON.stringify({ valor: `${TAG}-Categoria` }),
+  });
+  const r2 = await api("/configuracoes/cores", {
+    method: "POST",
+    body: JSON.stringify({ valor: `${TAG}-Cor` }),
+  });
   log("seed-config-produto", r.ok && r2.ok, `categoria=${r.status} cor=${r2.status}`);
 });
 
@@ -371,7 +410,9 @@ await tentar("A6-duplo-submit-produto-criar", async () => {
   await page.fill("#precoVenda", "100");
   await page.waitForTimeout(400);
 
-  const captura = contadorRequests((req) => req.url().endsWith("/produtos") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().endsWith("/produtos") && req.method() === "POST",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Criar produto")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -399,7 +440,9 @@ await tentar("A7-duplo-submit-variante-criar", async () => {
   // pode acertar o overlay transitório em vez do botão real).
   await page.waitForTimeout(400);
 
-  const captura = contadorRequests((req) => req.url().includes("/variantes") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/variantes") && req.method() === "POST",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Adicionar")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -420,9 +463,17 @@ await tentar("A6-A7-limpeza", async () => {
     const del = await api(`/produtos/${produtoId}`, { method: "DELETE" });
     okProduto = del.ok;
   }
-  const r1 = await api(`/configuracoes/categorias/${encodeURIComponent(`${TAG}-Categoria`)}`, { method: "DELETE" });
-  const r2 = await api(`/configuracoes/cores/${encodeURIComponent(`${TAG}-Cor`)}`, { method: "DELETE" });
-  log("A6-A7-limpeza", okProduto && r1.ok && r2.ok, `produto=${okProduto} categoria=${r1.ok} cor=${r2.ok}`);
+  const r1 = await api(`/configuracoes/categorias/${encodeURIComponent(`${TAG}-Categoria`)}`, {
+    method: "DELETE",
+  });
+  const r2 = await api(`/configuracoes/cores/${encodeURIComponent(`${TAG}-Cor`)}`, {
+    method: "DELETE",
+  });
+  log(
+    "A6-A7-limpeza",
+    okProduto && r1.ok && r2.ok,
+    `produto=${okProduto} categoria=${r1.ok} cor=${r2.ok}`,
+  );
 });
 
 // ================= REGRESSÃO: AÇÃO LEGÍTIMA SEQUENCIAL APÓS CADA GUARDA (se corrigido) =================
@@ -454,7 +505,10 @@ await tentar("rede-seguranca-varredura-final", async () => {
   await varrer("/produtos");
   const configResp = await api("/configuracoes");
   const config = (await configResp.json()).data;
-  if (config.loja.nome?.includes(TAG)) achados.push(`configuracoes/loja.nome="${config.loja.nome}" (NÃO restaurado automaticamente — revisar manualmente)`);
+  if (config.loja.nome?.includes(TAG))
+    achados.push(
+      `configuracoes/loja.nome="${config.loja.nome}" (NÃO restaurado automaticamente — revisar manualmente)`,
+    );
   for (const item of [...config.categorias, ...config.cores, ...config.tamanhos]) {
     if (item.includes(TAG)) {
       achados.push(`configuracoes/${item}`);
@@ -463,7 +517,9 @@ await tentar("rede-seguranca-varredura-final", async () => {
   log(
     "rede-seguranca-varredura-final",
     achados.length === 0,
-    achados.length === 0 ? "nenhum resíduo encontrado" : `resíduos encontrados e removidos: ${JSON.stringify(achados)}`,
+    achados.length === 0
+      ? "nenhum resíduo encontrado"
+      : `resíduos encontrados e removidos: ${JSON.stringify(achados)}`,
   );
 });
 
@@ -471,11 +527,26 @@ await tentar("rede-seguranca-varredura-final", async () => {
 await tentar("verificacao-caixa-nenhum-aberto", async () => {
   const resp = await api("/caixas/atual");
   const json = await resp.json();
-  log("verificacao-caixa-nenhum-aberto", json.data === null, `caixas/atual=${JSON.stringify(json.data)}`);
+  log(
+    "verificacao-caixa-nenhum-aberto",
+    json.data === null,
+    `caixas/atual=${JSON.stringify(json.data)}`,
+  );
 });
 
 console.log("--- console errors capturados:", consoleErros.length, JSON.stringify(consoleErros));
-console.log("--- erros de rede (>=500 ou requestfailed):", redeErros.length, JSON.stringify(redeErros));
-console.log("--- respostas 4xx (diagnóstico):", respostas4xx.length, JSON.stringify(respostas4xx, null, 2));
-fs.writeFileSync("e2e/.resultado-2017.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+console.log(
+  "--- erros de rede (>=500 ou requestfailed):",
+  redeErros.length,
+  JSON.stringify(redeErros),
+);
+console.log(
+  "--- respostas 4xx (diagnóstico):",
+  respostas4xx.length,
+  JSON.stringify(respostas4xx, null, 2),
+);
+fs.writeFileSync(
+  "e2e/.resultado-2017.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 await browser.close();

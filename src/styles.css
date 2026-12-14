@@ -73,7 +73,8 @@
   --color-sidebar-ring: var(--sidebar-ring);
 
   --shadow-card: 0 1px 1px oklch(0.32 0.09 305 / 4%), 0 10px 30px -22px oklch(0.32 0.09 305 / 20%);
-  --shadow-raised: 0 1px 2px oklch(0.32 0.09 305 / 5%), 0 18px 42px -26px oklch(0.32 0.09 305 / 24%);
+  --shadow-raised:
+    0 1px 2px oklch(0.32 0.09 305 / 5%), 0 18px 42px -26px oklch(0.32 0.09 305 / 24%);
   --shadow-overlay: 0 24px 70px -30px oklch(0.28 0.08 305 / 34%);
 }
 
@@ -260,7 +261,9 @@
   line-height: 1;
   letter-spacing: -0.02em;
   font-variant-numeric: lining-nums tabular-nums;
-  font-feature-settings: "lnum" 1, "tnum" 1;
+  font-feature-settings:
+    "lnum" 1,
+    "tnum" 1;
 }
 
 /* Régua fina champagne usada como assinatura da marca */

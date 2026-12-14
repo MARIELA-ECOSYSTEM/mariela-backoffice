@@ -40,7 +40,8 @@ page.on("requestfailed", (req) => {
 });
 page.on("response", (res) => {
   if (res.status() >= 500) redeErros.push(`${res.status()} ${res.request().method()} ${res.url()}`);
-  if (res.status() >= 400 && res.status() < 500) respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
+  if (res.status() >= 400 && res.status() < 500)
+    respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
 });
 
 async function tokenAtual() {
@@ -55,7 +56,11 @@ async function api(path, opts) {
   const token = await tokenAtual();
   return fetch(`${API}${path}`, {
     ...opts,
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(opts?.headers ?? {}) },
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+      ...(opts?.headers ?? {}),
+    },
   });
 }
 async function cliqueDuploForcado(locator) {
@@ -88,7 +93,11 @@ await tentar("login-valido", async () => {
 await tentar("probe-whatsapp-endpoint", async () => {
   const resp = await api("/integracoes/whatsapp/mensagens", {
     method: "POST",
-    body: JSON.stringify({ clienteId: "000000000000000000000000", telefone: "83999999999", mensagem: "probe" }),
+    body: JSON.stringify({
+      clienteId: "000000000000000000000000",
+      telefone: "83999999999",
+      mensagem: "probe",
+    }),
   });
   log(
     "probe-whatsapp-endpoint",
@@ -99,7 +108,10 @@ await tentar("probe-whatsapp-endpoint", async () => {
 
 // ================= SEED: produto + categoria para os testes de edição/promoção =================
 await tentar("seed-config", async () => {
-  const r = await api("/configuracoes/categorias", { method: "POST", body: JSON.stringify({ valor: `${TAG}-Categoria` }) });
+  const r = await api("/configuracoes/categorias", {
+    method: "POST",
+    body: JSON.stringify({ valor: `${TAG}-Categoria` }),
+  });
   log("seed-config", r.ok, `categoria=${r.status}`);
 });
 
@@ -127,7 +139,9 @@ await tentar("fase4-duplo-submit-produto-editar", async () => {
   await page.waitForSelector("#nome", { timeout: 8000 });
   await page.fill("#nome", `${nomeProduto} Editado`);
 
-  const captura = contadorRequests((req) => req.url().endsWith(`/produtos/${produtoId}`) && req.method() === "PUT");
+  const captura = contadorRequests(
+    (req) => req.url().endsWith(`/produtos/${produtoId}`) && req.method() === "PUT",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Salvar alterações")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -148,7 +162,9 @@ await tentar("fase5-regressao-promocao-ativar1", async () => {
   await page.waitForSelector("#precoPromocional", { timeout: 5000 });
   await page.fill("#precoPromocional", "80");
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/promocao") && r.request().method() === "PATCH", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/promocao") && r.request().method() === "PATCH", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Ativar promoção")'),
   ]);
   await page.waitForTimeout(500);
@@ -158,7 +174,9 @@ await tentar("fase5-regressao-promocao-ativar1", async () => {
 await tentar("fase5-regressao-promocao-desativar", async () => {
   await page.waitForSelector('button:has-text("Desativar promoção")', { timeout: 8000 });
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/promocao") && r.request().method() === "PATCH", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/promocao") && r.request().method() === "PATCH", {
+      timeout: 8000,
+    }),
     page.click('button:has-text("Desativar promoção")'),
   ]);
   await page.waitForTimeout(500);
@@ -171,7 +189,9 @@ await tentar("fase5-regressao-promocao-ativar2", async () => {
   await page.waitForSelector("#precoPromocional", { timeout: 5000 });
   await page.fill("#precoPromocional", "70");
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/promocao") && r.request().method() === "PATCH", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/promocao") && r.request().method() === "PATCH", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Ativar promoção")'),
   ]);
   await page.waitForTimeout(500);
@@ -185,7 +205,9 @@ await tentar("fase5-regressao-promocao-ativar2", async () => {
 // ================= LIMPEZA =================
 await tentar("limpeza", async () => {
   const r1 = await api(`/produtos/${produtoId}`, { method: "DELETE" });
-  const r2 = await api(`/configuracoes/categorias/${encodeURIComponent(`${TAG}-Categoria`)}`, { method: "DELETE" });
+  const r2 = await api(`/configuracoes/categorias/${encodeURIComponent(`${TAG}-Categoria`)}`, {
+    method: "DELETE",
+  });
   log("limpeza", r1.ok && r2.ok, `produto=${r1.ok} categoria=${r2.ok}`);
 });
 
@@ -212,7 +234,9 @@ await tentar("rede-seguranca-varredura-final", async () => {
   log(
     "rede-seguranca-varredura-final",
     achados.length === 0,
-    achados.length === 0 ? "nenhum resíduo encontrado (busca por E2E2019)" : `resíduos encontrados e removidos: ${JSON.stringify(achados)}`,
+    achados.length === 0
+      ? "nenhum resíduo encontrado (busca por E2E2019)"
+      : `resíduos encontrados e removidos: ${JSON.stringify(achados)}`,
   );
 });
 
@@ -220,11 +244,26 @@ await tentar("rede-seguranca-varredura-final", async () => {
 await tentar("verificacao-caixa-nenhum-aberto", async () => {
   const resp = await api("/caixas/atual");
   const json = await resp.json();
-  log("verificacao-caixa-nenhum-aberto", json.data === null, `caixas/atual=${JSON.stringify(json.data)}`);
+  log(
+    "verificacao-caixa-nenhum-aberto",
+    json.data === null,
+    `caixas/atual=${JSON.stringify(json.data)}`,
+  );
 });
 
 console.log("--- console errors capturados:", consoleErros.length, JSON.stringify(consoleErros));
-console.log("--- erros de rede (>=500 ou requestfailed):", redeErros.length, JSON.stringify(redeErros));
-console.log("--- respostas 4xx (diagnóstico):", respostas4xx.length, JSON.stringify(respostas4xx, null, 2));
-fs.writeFileSync("e2e/.resultado-2019.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+console.log(
+  "--- erros de rede (>=500 ou requestfailed):",
+  redeErros.length,
+  JSON.stringify(redeErros),
+);
+console.log(
+  "--- respostas 4xx (diagnóstico):",
+  respostas4xx.length,
+  JSON.stringify(respostas4xx, null, 2),
+);
+fs.writeFileSync(
+  "e2e/.resultado-2019.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 await browser.close();

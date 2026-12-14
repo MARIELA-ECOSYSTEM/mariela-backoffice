@@ -28,7 +28,10 @@ const MIME_PERMITIDOS: Record<TipoMidia, Record<string, readonly string[]>> = {
 const TODOS_OS_MIME = Object.values(MIME_PERMITIDOS).flatMap((porTipo) => Object.keys(porTipo));
 
 const MEGABYTE = 1024 * 1024;
-const TAMANHO_MAXIMO_BYTES: Record<TipoMidia, number> = { image: 5 * MEGABYTE, video: 15 * MEGABYTE };
+const TAMANHO_MAXIMO_BYTES: Record<TipoMidia, number> = {
+  image: 5 * MEGABYTE,
+  video: 15 * MEGABYTE,
+};
 const ROTULO_TAMANHO_MAXIMO: Record<TipoMidia, string> = { image: "5 MB", video: "15 MB" };
 
 export function registerMediaMocks(): void {
@@ -36,21 +39,33 @@ export function registerMediaMocks(): void {
     const payload = (body ?? {}) as Partial<SolicitarUploadPayload>;
     const erros: ApiFieldError[] = [];
 
-    if (!payload.fileName?.trim()) erros.push({ field: "fileName", message: "Nome do arquivo é obrigatório." });
-    if (!payload.contentType?.trim()) erros.push({ field: "contentType", message: "Tipo do arquivo é obrigatório." });
+    if (!payload.fileName?.trim())
+      erros.push({ field: "fileName", message: "Nome do arquivo é obrigatório." });
+    if (!payload.contentType?.trim())
+      erros.push({ field: "contentType", message: "Tipo do arquivo é obrigatório." });
     if (payload.kind !== "image" && payload.kind !== "video")
       erros.push({ field: "kind", message: "Tipo de mídia inválido. Use 'image' ou 'video'." });
 
     let extensao: string | undefined;
     if (payload.kind === "image" || payload.kind === "video") {
-      const extensoesDoMime = payload.contentType ? MIME_PERMITIDOS[payload.kind][payload.contentType] : undefined;
+      const extensoesDoMime = payload.contentType
+        ? MIME_PERMITIDOS[payload.kind][payload.contentType]
+        : undefined;
       if (!payload.contentType || !TODOS_OS_MIME.includes(payload.contentType)) {
-        erros.push({ field: "contentType", message: `Tipo de arquivo não permitido. Use: ${TODOS_OS_MIME.join(", ")}.` });
+        erros.push({
+          field: "contentType",
+          message: `Tipo de arquivo não permitido. Use: ${TODOS_OS_MIME.join(", ")}.`,
+        });
       } else if (!extensoesDoMime) {
-        erros.push({ field: "kind", message: `O tipo de arquivo "${payload.contentType}" não corresponde a "${payload.kind}".` });
+        erros.push({
+          field: "kind",
+          message: `O tipo de arquivo "${payload.contentType}" não corresponde a "${payload.kind}".`,
+        });
       } else {
         const nome = (payload.fileName ?? "").trim();
-        const extensaoInformada = nome.includes(".") ? nome.slice(nome.lastIndexOf(".") + 1).toLowerCase() : "";
+        const extensaoInformada = nome.includes(".")
+          ? nome.slice(nome.lastIndexOf(".") + 1).toLowerCase()
+          : "";
         if (!extensoesDoMime.includes(extensaoInformada)) {
           erros.push({
             field: "fileName",

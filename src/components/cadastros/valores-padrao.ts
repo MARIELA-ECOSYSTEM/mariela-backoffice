@@ -1,0 +1,68 @@
+/**
+ * Valores iniciais dos formulários de cadastro.
+ *
+ * Etapa 5.9 — ficavam exportados nos próprios arquivos de diálogo; um módulo de componente que também exporta
+ * valores impede o Fast Refresh de atualizar o componente isoladamente (`react-refresh/only-export-components`).
+ * Os tipos continuam definidos junto ao schema zod de cada diálogo (importação só de tipo, sem ciclo em runtime).
+ */
+import type { AdquirenteFormValues } from "./adquirente-dialog";
+import type { ClienteFormValues } from "./cliente-dialog";
+import type { FornecedorFormValues } from "./fornecedor-dialog";
+import type { PeriodoFormValues } from "./periodo-dialog";
+import type { VendedorFormValues } from "./vendedor-dialog";
+
+export const ADQUIRENTE_VALORES_PADRAO: AdquirenteFormValues = {
+  nome: "",
+  ativo: true,
+  observacao: "",
+  tabelaTarifas: [],
+};
+
+export const CLIENTE_VALORES_PADRAO: ClienteFormValues = {
+  nome: "",
+  foto: "",
+  telefone: "",
+  dataNascimento: "",
+  observacao: "",
+};
+
+export const FORNECEDOR_VALORES_PADRAO: FornecedorFormValues = {
+  nome: "",
+  foto: "",
+  contato: "",
+  telefone: "",
+  email: "",
+  cnpj: "",
+  instagram: "",
+  observacao: "",
+  cep: "",
+  logradouro: "",
+  numero: "",
+  complemento: "",
+  bairro: "",
+  cidade: "",
+  estado: "",
+};
+
+export const PERIODO_VALORES_PADRAO: PeriodoFormValues = {
+  nome: "",
+  descricao: "",
+  inicio: new Date().toISOString().slice(0, 10),
+  fim: new Date().toISOString().slice(0, 10),
+  ativo: true,
+  destaque: false,
+  banner: false,
+  fotoDestaque: "",
+  fotoBanner: "",
+};
+
+export const VENDEDOR_VALORES_PADRAO: VendedorFormValues = {
+  nome: "",
+  foto: "",
+  telefone: "",
+  dataNascimento: "",
+  observacao: "",
+  senha: "",
+  confirmacaoSenha: "",
+  ativo: true,
+};

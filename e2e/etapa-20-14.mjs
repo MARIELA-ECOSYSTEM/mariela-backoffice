@@ -33,7 +33,9 @@ const redeErros = [];
 let shotN = 0;
 async function shot(page, nome) {
   shotN += 1;
-  await page.screenshot({ path: `${SHOT_DIR}/${String(shotN).padStart(2, "0")}-${nome}.png` }).catch(() => {});
+  await page
+    .screenshot({ path: `${SHOT_DIR}/${String(shotN).padStart(2, "0")}-${nome}.png` })
+    .catch(() => {});
 }
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -113,7 +115,11 @@ await tentar("configuracoes-seed", async () => {
   const c2 = await addItemLista("Cores", "Cores", `${TAG}-Cor`);
   const c3 = await addItemLista("Tamanhos", "Tamanhos", `${TAG}-M`);
   const c4 = await addItemLista("Tamanhos", "Tamanhos", `${TAG}-G`);
-  log("configuracoes-seed", c1 > 0 && c2 > 0 && c3 > 0 && c4 > 0, `categoria=${c1} cor=${c2} M=${c3} G=${c4}`);
+  log(
+    "configuracoes-seed",
+    c1 > 0 && c2 > 0 && c3 > 0 && c4 > 0,
+    `categoria=${c1} cor=${c2} M=${c3} G=${c4}`,
+  );
 });
 
 // ================= PRODUTO: CREATE/READ/UPDATE =================
@@ -128,7 +134,9 @@ await tentar("produto-criar", async () => {
   await page.fill("#precoCusto", "50");
   await page.fill("#precoVenda", "100");
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith("/produtos") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().endsWith("/produtos") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Criar produto")'),
   ]);
   await page.waitForURL(/\/produtos\/[a-f0-9]+$/, { timeout: 10000 });
@@ -148,13 +156,22 @@ await tentar("produto-editar", async () => {
   produtoNome = `${TAG} Produto Editado`;
   await page.fill("#nome", produtoNome);
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes(`/produtos/${produtoId}`) && r.request().method() === "PUT", { timeout: 8000 }).catch(() => null),
+    page
+      .waitForResponse(
+        (r) => r.url().includes(`/produtos/${produtoId}`) && r.request().method() === "PUT",
+        { timeout: 8000 },
+      )
+      .catch(() => null),
     page.click('button[type="submit"]:has-text("Salvar alterações")'),
   ]);
   await page.waitForURL(new RegExp(`/produtos/${produtoId}$`), { timeout: 10000 });
   await page.reload({ waitUntil: "networkidle" });
   const corpo = await page.textContent("body");
-  log("produto-editar", corpo?.includes(produtoNome) ?? false, `httpStatus=${resp ? resp.status() : "n/d"} persistiu após reload`);
+  log(
+    "produto-editar",
+    corpo?.includes(produtoNome) ?? false,
+    `httpStatus=${resp ? resp.status() : "n/d"} persistiu após reload`,
+  );
 });
 
 // ================= VARIANTE: CRIAR SEM FOTO/VÍDEO (regressão 20.12) =================
@@ -166,12 +183,21 @@ await tentar("variante-criar-sem-foto-video", async () => {
   await page.click(`[role="option"]:has-text("${TAG}-Cor")`);
   // Deliberadamente sem #foto/#video — regressão da correção `?? -> ||` da 20.12.
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/variantes") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/variantes") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Adicionar")'),
   ]);
   await page.waitForTimeout(500);
-  const dialogFechou = !(await page.locator("#cor").isVisible().catch(() => false));
-  log("variante-criar-sem-foto-video", resp.ok() && dialogFechou, `httpStatus=${resp.status()} (esperado 201, sem regressão)`);
+  const dialogFechou = !(await page
+    .locator("#cor")
+    .isVisible()
+    .catch(() => false));
+  log(
+    "variante-criar-sem-foto-video",
+    resp.ok() && dialogFechou,
+    `httpStatus=${resp.status()} (esperado 201, sem regressão)`,
+  );
 });
 
 await tentar("variante-capturar-codigo", async () => {
@@ -187,14 +213,21 @@ await tentar("variante-editar", async () => {
   await page.waitForSelector("#foto", { timeout: 5000 });
   await page.fill("#foto", "https://exemplo.com/foto-e2e-2014.jpg");
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/variantes/") && r.request().method() === "PUT", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/variantes/") && r.request().method() === "PUT", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Salvar")'),
   ]);
   await page.waitForTimeout(500);
   await page.reload({ waitUntil: "networkidle" });
   const corpo = await page.textContent("body");
-  const codigoEstavel = codVarianteOriginal !== "" && (corpo?.includes(codVarianteOriginal) ?? false);
-  log("variante-editar", resp.ok() && codigoEstavel, `httpStatus=${resp.status()} codigoEstavelAposEdicao=${codigoEstavel}`);
+  const codigoEstavel =
+    codVarianteOriginal !== "" && (corpo?.includes(codVarianteOriginal) ?? false);
+  log(
+    "variante-editar",
+    resp.ok() && codigoEstavel,
+    `httpStatus=${resp.status()} codigoEstavelAposEdicao=${codigoEstavel}`,
+  );
 });
 
 // ================= TAMANHOS: ADICIONAR M e G =================
@@ -205,7 +238,9 @@ await tentar("tamanho-M-adicionar", async () => {
   await page.click(`[role="option"]:has-text("${TAG}-M")`);
   await page.fill("#quantidade", "5");
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Adicionar")'),
   ]);
   await page.waitForTimeout(500);
@@ -219,7 +254,9 @@ await tentar("tamanho-G-adicionar", async () => {
   await page.click(`[role="option"]:has-text("${TAG}-G")`);
   await page.fill("#quantidade", "3");
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Adicionar")'),
   ]);
   await page.waitForTimeout(500);
@@ -255,14 +292,21 @@ await tentar("excluir-M-confirmar", async () => {
   await page.click(`button[aria-label="Excluir tamanho ${TAG}-M"]`);
   await page.waitForSelector('[role="alertdialog"]', { timeout: 5000 });
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/tamanhos/") && r.request().method() === "DELETE", { timeout: 8000 }),
+    page.waitForResponse(
+      (r) => r.url().includes("/tamanhos/") && r.request().method() === "DELETE",
+      { timeout: 8000 },
+    ),
     page.click('[role="alertdialog"] button:has-text("Excluir")'),
   ]);
   await page.waitForTimeout(700);
   const corpo = await page.textContent("body");
   const mSumiu = !(corpo?.includes(`${TAG}-M`) ?? true);
   const gPermanece = corpo?.includes(`${TAG}-G`) ?? false;
-  log("excluir-M-confirmar", resp.ok() && mSumiu && gPermanece, `httpStatus=${resp.status()} M-sumiu=${mSumiu} G-permanece=${gPermanece}`);
+  log(
+    "excluir-M-confirmar",
+    resp.ok() && mSumiu && gPermanece,
+    `httpStatus=${resp.status()} M-sumiu=${mSumiu} G-permanece=${gPermanece}`,
+  );
 });
 
 await tentar("tamanho-reload-persistencia", async () => {
@@ -270,7 +314,11 @@ await tentar("tamanho-reload-persistencia", async () => {
   const corpo = await page.textContent("body");
   const mAusente = !(corpo?.includes(`${TAG}-M`) ?? true);
   const gPresente = corpo?.includes(`${TAG}-G`) ?? false;
-  log("tamanho-reload-persistencia", mAusente && gPresente, `M-ausente=${mAusente} G-presente=${gPresente}`);
+  log(
+    "tamanho-reload-persistencia",
+    mAusente && gPresente,
+    `M-ausente=${mAusente} G-presente=${gPresente}`,
+  );
 });
 
 await tentar("tamanho-ground-truth-api", async () => {
@@ -286,7 +334,10 @@ await tentar("tamanho-ground-truth-api", async () => {
   globalThis.__tamanhoGId = tamanhoGId;
 });
 
-fs.writeFileSync("e2e/.resultado-parcial-2014.json", JSON.stringify({ resultados, consoleErros, redeErros }, null, 2));
+fs.writeFileSync(
+  "e2e/.resultado-parcial-2014.json",
+  JSON.stringify({ resultados, consoleErros, redeErros }, null, 2),
+);
 console.log("--- checkpoint 1 salvo (produto/variante/tamanhos) ---");
 
 // ================= ESTOQUE: ENTRADA / SAÍDA / SAÍDA INVÁLIDA =================
@@ -302,7 +353,11 @@ await tentar("estoque-entrada", async () => {
   ]);
   await page.waitForTimeout(500);
   const corpo = await page.textContent("body");
-  log("estoque-entrada", resp.ok() && Boolean(corpo?.includes("7")), `httpStatus=${resp.status()} 3+4=7 refletido`);
+  log(
+    "estoque-entrada",
+    resp.ok() && Boolean(corpo?.includes("7")),
+    `httpStatus=${resp.status()} 3+4=7 refletido`,
+  );
 });
 
 await tentar("estoque-saida", async () => {
@@ -318,7 +373,11 @@ await tentar("estoque-saida", async () => {
   ]);
   await page.waitForTimeout(500);
   const corpo = await page.textContent("body");
-  log("estoque-saida", resp.ok() && Boolean(corpo?.includes("5")), `httpStatus=${resp.status()} 7-2=5 refletido`);
+  log(
+    "estoque-saida",
+    resp.ok() && Boolean(corpo?.includes("5")),
+    `httpStatus=${resp.status()} 7-2=5 refletido`,
+  );
 });
 
 await tentar("estoque-saida-invalida", async () => {
@@ -333,7 +392,11 @@ await tentar("estoque-saida-invalida", async () => {
   const corpo = await page.textContent("body");
   const mostrouErro = /indispon[íi]vel|insuficiente/i.test(corpo ?? "");
   const aindaTem5 = corpo?.includes("5");
-  log("estoque-saida-invalida", mostrouErro && aindaTem5, `erro=${mostrouErro} estoqueInalterado=${aindaTem5}`);
+  log(
+    "estoque-saida-invalida",
+    mostrouErro && aindaTem5,
+    `erro=${mostrouErro} estoqueInalterado=${aindaTem5}`,
+  );
   await page.keyboard.press("Escape").catch(() => {});
   await page.waitForTimeout(300);
 });
@@ -350,11 +413,16 @@ await tentar("caixa-abrir", async () => {
   await page.waitForSelector("#abertura-valor", { timeout: 5000 });
   await page.fill("#abertura-valor", "100");
   await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith("/caixas") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().endsWith("/caixas") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.locator('button:has-text("Abrir caixa")').last().click(),
   ]);
   await page.waitForTimeout(1000);
-  await Promise.all([page.waitForURL(/\/caixa\/[a-f0-9]+/, { timeout: 8000 }), page.click('a:has-text("Ver caixa")')]);
+  await Promise.all([
+    page.waitForURL(/\/caixa\/[a-f0-9]+/, { timeout: 8000 }),
+    page.click('a:has-text("Ver caixa")'),
+  ]);
   log("caixa-abrir", page.url().match(/\/caixa\/[a-f0-9]+/) !== null, `url=${page.url()}`);
 });
 
@@ -373,13 +441,20 @@ await tentar("caixa-entrada-sem-motivo-no-payload", async () => {
   await page.click('button:has-text("Continuar")');
   await page.waitForTimeout(300);
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/entrada") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/entrada") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button:has-text("Confirmar")'),
   ]);
   await page.waitForTimeout(800);
   page.off("request", onReq);
-  const semMotivoNoPayload = bodyEnviado !== null && !JSON.parse(bodyEnviado).hasOwnProperty("motivo");
-  log("caixa-entrada-sem-motivo-no-payload", resp.ok() && semMotivoNoPayload, `httpStatus=${resp.status()} payloadSemMotivo=${semMotivoNoPayload}`);
+  const semMotivoNoPayload =
+    bodyEnviado !== null && !JSON.parse(bodyEnviado).hasOwnProperty("motivo");
+  log(
+    "caixa-entrada-sem-motivo-no-payload",
+    resp.ok() && semMotivoNoPayload,
+    `httpStatus=${resp.status()} payloadSemMotivo=${semMotivoNoPayload}`,
+  );
 });
 
 await tentar("caixa-saida-com-motivo-no-payload", async () => {
@@ -397,13 +472,20 @@ await tentar("caixa-saida-com-motivo-no-payload", async () => {
   await page.click('button:has-text("Continuar")');
   await page.waitForTimeout(300);
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/saida") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/saida") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button:has-text("Confirmar")'),
   ]);
   await page.waitForTimeout(800);
   page.off("request", onReq);
-  const comMotivoNoPayload = bodyEnviado !== null && JSON.parse(bodyEnviado).hasOwnProperty("motivo");
-  log("caixa-saida-com-motivo-no-payload", resp.ok() && comMotivoNoPayload, `httpStatus=${resp.status()} payloadComMotivo=${comMotivoNoPayload}`);
+  const comMotivoNoPayload =
+    bodyEnviado !== null && JSON.parse(bodyEnviado).hasOwnProperty("motivo");
+  log(
+    "caixa-saida-com-motivo-no-payload",
+    resp.ok() && comMotivoNoPayload,
+    `httpStatus=${resp.status()} payloadComMotivo=${comMotivoNoPayload}`,
+  );
 });
 
 await tentar("caixa-movimentacoes-sem-duplicacao", async () => {
@@ -411,7 +493,11 @@ await tentar("caixa-movimentacoes-sem-duplicacao", async () => {
   const corpo = await page.textContent("body");
   const temEntrada = (corpo?.match(/Entrada teste E2E 20\.14/g) ?? []).length;
   const temSaida = (corpo?.match(/Saida teste E2E 20\.14/g) ?? []).length;
-  log("caixa-movimentacoes-sem-duplicacao", temEntrada === 1 && temSaida === 1, `entrada=${temEntrada} saida=${temSaida}`);
+  log(
+    "caixa-movimentacoes-sem-duplicacao",
+    temEntrada === 1 && temSaida === 1,
+    `entrada=${temEntrada} saida=${temSaida}`,
+  );
 });
 
 await tentar("caixa-fechar", async () => {
@@ -422,7 +508,10 @@ await tentar("caixa-fechar", async () => {
   await page.click('button:has-text("Continuar")');
   await page.waitForTimeout(300);
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/fechamento") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse(
+      (r) => r.url().includes("/fechamento") && r.request().method() === "POST",
+      { timeout: 8000 },
+    ),
     page.click('button:has-text("Confirmar fechamento")'),
   ]);
   await page.waitForTimeout(800);
@@ -430,12 +519,21 @@ await tentar("caixa-fechar", async () => {
 });
 
 await tentar("caixa-nenhum-aberto-depois", async () => {
-  const resp = await fetch(`${API}/caixas/atual`, { headers: { Authorization: `Bearer ${await tokenAtual()}` } });
+  const resp = await fetch(`${API}/caixas/atual`, {
+    headers: { Authorization: `Bearer ${await tokenAtual()}` },
+  });
   const json = await resp.json();
-  log("caixa-nenhum-aberto-depois", json.data === null, `caixas/atual=${JSON.stringify(json.data)}`);
+  log(
+    "caixa-nenhum-aberto-depois",
+    json.data === null,
+    `caixas/atual=${JSON.stringify(json.data)}`,
+  );
 });
 
-fs.writeFileSync("e2e/.resultado-parcial-2014.json", JSON.stringify({ resultados, consoleErros, redeErros }, null, 2));
+fs.writeFileSync(
+  "e2e/.resultado-parcial-2014.json",
+  JSON.stringify({ resultados, consoleErros, redeErros }, null, 2),
+);
 console.log("--- checkpoint 2 salvo (estoque/caixa) ---");
 
 // ================= NAVEGAÇÃO COMPLETA =================
@@ -459,11 +557,17 @@ await tentar("navegacao-completa", async () => {
     await page.goto(`${BASE}${rota}`, { waitUntil: "networkidle" });
     await page.waitForTimeout(300);
     const corpo = await page.textContent("body");
-    const quebrou = !corpo || corpo.trim().length < 50 || /erro 500|internal server error/i.test(corpo);
+    const quebrou =
+      !corpo || corpo.trim().length < 50 || /erro 500|internal server error/i.test(corpo);
     const foiParaLogin = page.url().includes("/login");
-    if (quebrou || foiParaLogin) falhas.push(`${rota} (quebrou=${quebrou} foiParaLogin=${foiParaLogin})`);
+    if (quebrou || foiParaLogin)
+      falhas.push(`${rota} (quebrou=${quebrou} foiParaLogin=${foiParaLogin})`);
   }
-  log("navegacao-completa", falhas.length === 0, falhas.length ? `falhas: ${falhas.join(", ")}` : "todas as 12 rotas carregaram");
+  log(
+    "navegacao-completa",
+    falhas.length === 0,
+    falhas.length ? `falhas: ${falhas.join(", ")}` : "todas as 12 rotas carregaram",
+  );
 });
 
 // ================= LOGOUT E PROTEÇÃO DE ROTA =================
@@ -508,7 +612,18 @@ await tentar("limpeza-configuracoes", async () => {
 });
 
 console.log("--- console errors capturados:", consoleErros.length, JSON.stringify(consoleErros));
-console.log("--- erros de rede (>=500 ou requestfailed):", redeErros.length, JSON.stringify(redeErros));
-console.log("--- respostas 4xx (diagnóstico, esperado incluir negativos deliberados):", respostas4xx.length, JSON.stringify(respostas4xx, null, 2));
-fs.writeFileSync("e2e/.resultado-2014.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+console.log(
+  "--- erros de rede (>=500 ou requestfailed):",
+  redeErros.length,
+  JSON.stringify(redeErros),
+);
+console.log(
+  "--- respostas 4xx (diagnóstico, esperado incluir negativos deliberados):",
+  respostas4xx.length,
+  JSON.stringify(respostas4xx, null, 2),
+);
+fs.writeFileSync(
+  "e2e/.resultado-2014.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 await browser.close();

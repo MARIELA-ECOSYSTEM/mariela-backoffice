@@ -18,11 +18,8 @@ import { useFiltrosFacetados } from "@/hooks/use-filtros-facetados";
 import type { GrupoFacetaDef } from "@/lib/filtros/facetas";
 import { GridSkeleton, PessoaCard, PessoaGrid } from "@/components/common/pessoa-card";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
-import {
-  CLIENTE_VALORES_PADRAO,
-  ClienteDialog,
-  type ClienteFormValues,
-} from "@/components/cadastros/cliente-dialog";
+import { ClienteDialog, type ClienteFormValues } from "@/components/cadastros/cliente-dialog";
+import { CLIENTE_VALORES_PADRAO } from "@/components/cadastros/valores-padrao";
 import { AniversariantesDialog } from "@/components/cadastros/aniversariantes-dialog";
 import { BotaoWhatsapp } from "@/components/cadastros/botao-whatsapp";
 import { ClienteDetalhe } from "@/components/cadastros/cliente-detalhe";

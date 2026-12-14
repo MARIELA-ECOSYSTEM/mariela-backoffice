@@ -41,7 +41,8 @@ page.on("requestfailed", (req) => {
 });
 page.on("response", (res) => {
   if (res.status() >= 500) redeErros.push(`${res.status()} ${res.request().method()} ${res.url()}`);
-  if (res.status() >= 400 && res.status() < 500) respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
+  if (res.status() >= 400 && res.status() < 500)
+    respostas4xx.push(`${res.status()} ${res.request().method()} ${res.url()}`);
 });
 
 async function tokenAtual() {
@@ -115,7 +116,11 @@ await tentar("probe-whatsapp-endpoint", async () => {
   const resp = await fetch(`${API}/integracoes/whatsapp/mensagens`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ clienteId: "000000000000000000000000", telefone: "83999999999", mensagem: "probe" }),
+    body: JSON.stringify({
+      clienteId: "000000000000000000000000",
+      telefone: "83999999999",
+      mensagem: "probe",
+    }),
   });
   log(
     "probe-whatsapp-endpoint",
@@ -132,7 +137,9 @@ await tentar("candidato1-duplo-submit-cliente-criar", async () => {
   await page.fill("#nome", `${TAG} Cliente`);
   await page.fill("#telefone", "83999990001");
 
-  const captura = contadorRequests((req) => req.url().endsWith("/clientes") && req.method() === "POST");
+  const captura = contadorRequests(
+    (req) => req.url().endsWith("/clientes") && req.method() === "POST",
+  );
   const botao = page.locator('button[type="submit"]:has-text("Salvar")');
   const statusCliques = await cliqueDuploForcado(botao);
   const desabilitadoLogoApos = await botao.isDisabled().catch(() => false);
@@ -159,7 +166,10 @@ await tentar("candidato1-limpeza", async () => {
   let removidos = 0;
   for (const item of itens) {
     if (item.nome?.includes(TAG)) {
-      const del = await fetch(`${API}/clientes/${item.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+      const del = await fetch(`${API}/clientes/${item.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
       if (del.ok) removidos += 1;
     }
   }
@@ -177,7 +187,9 @@ await tentar("candidato2-seed-colecao", async () => {
   await page.fill("#inicio", "2026-01-01");
   await page.fill("#fim", "2026-02-01");
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/colecoes") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/colecoes") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Salvar")'),
   ]);
   await page.waitForTimeout(500);
@@ -187,7 +199,9 @@ await tentar("candidato2-seed-colecao", async () => {
 await tentar("candidato2-duplo-clique-alternar-status", async () => {
   await page.click(`[aria-label="Ações de ${nomeColecao}"]`);
   await page.waitForTimeout(200);
-  const captura = contadorRequests((req) => req.url().includes("/colecoes/") && ["PATCH", "PUT"].includes(req.method()));
+  const captura = contadorRequests(
+    (req) => req.url().includes("/colecoes/") && ["PATCH", "PUT"].includes(req.method()),
+  );
   const item = page.locator('div[role="menuitem"]:has-text("Inativar")');
   const statusCliques = await cliqueDuploForcado(item);
   await page.waitForTimeout(1500);
@@ -222,7 +236,10 @@ await tentar("candidato2-limpeza", async () => {
   log("candidato2-limpeza", !corpo?.includes(nomeColecao), "coleção removida");
 });
 
-fs.writeFileSync("e2e/.resultado-parcial-2016.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+fs.writeFileSync(
+  "e2e/.resultado-parcial-2016.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 console.log("--- checkpoint 1 salvo (candidatos 1 e 2) ---");
 
 // ================= CANDIDATO 3: PRODUTO — "DESATIVAR PROMOÇÃO" (onClick sem nenhum disabled) =================
@@ -250,7 +267,9 @@ await tentar("candidato3-seed-produto-promocao", async () => {
   await page.waitForSelector("#precoPromocional", { timeout: 5000 });
   await page.fill("#precoPromocional", "80");
   await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/promocao") && r.request().method() === "PATCH", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/promocao") && r.request().method() === "PATCH", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Ativar promoção")'),
   ]);
   await page.waitForTimeout(500);
@@ -258,7 +277,9 @@ await tentar("candidato3-seed-produto-promocao", async () => {
 });
 
 await tentar("candidato3-duplo-clique-desativar-promocao", async () => {
-  const captura = contadorRequests((req) => req.url().includes("/promocao") && req.method() === "PATCH");
+  const captura = contadorRequests(
+    (req) => req.url().includes("/promocao") && req.method() === "PATCH",
+  );
   const botao = page.locator('button:has-text("Desativar promoção")');
   const statusCliques = await cliqueDuploForcado(botao);
   await page.waitForTimeout(1500);
@@ -276,20 +297,44 @@ await tentar("candidato3-duplo-clique-desativar-promocao", async () => {
 
 await tentar("candidato3-limpeza", async () => {
   const token = await tokenAtual();
-  const resp = await fetch(`${API}/produtos/${produtoId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+  const resp = await fetch(`${API}/produtos/${produtoId}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
   const r2 = await removeItemLista("Categorias", `${TAG}-Categoria`);
-  log("candidato3-limpeza", resp.ok && r2, `httpStatusProduto=${resp.status} categoriaRemovida=${r2}`);
+  log(
+    "candidato3-limpeza",
+    resp.ok && r2,
+    `httpStatusProduto=${resp.status} categoriaRemovida=${r2}`,
+  );
 });
 
 // ================= VERIFICAÇÃO DE CAIXA (nenhum teste desta etapa abriu caixa) =================
 await tentar("verificacao-caixa-nenhum-aberto", async () => {
-  const resp = await fetch(`${API}/caixas/atual`, { headers: { Authorization: `Bearer ${await tokenAtual()}` } });
+  const resp = await fetch(`${API}/caixas/atual`, {
+    headers: { Authorization: `Bearer ${await tokenAtual()}` },
+  });
   const json = await resp.json();
-  log("verificacao-caixa-nenhum-aberto", json.data === null, `caixas/atual=${JSON.stringify(json.data)}`);
+  log(
+    "verificacao-caixa-nenhum-aberto",
+    json.data === null,
+    `caixas/atual=${JSON.stringify(json.data)}`,
+  );
 });
 
 console.log("--- console errors capturados:", consoleErros.length, JSON.stringify(consoleErros));
-console.log("--- erros de rede (>=500 ou requestfailed):", redeErros.length, JSON.stringify(redeErros));
-console.log("--- respostas 4xx (diagnóstico):", respostas4xx.length, JSON.stringify(respostas4xx, null, 2));
-fs.writeFileSync("e2e/.resultado-2016.json", JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2));
+console.log(
+  "--- erros de rede (>=500 ou requestfailed):",
+  redeErros.length,
+  JSON.stringify(redeErros),
+);
+console.log(
+  "--- respostas 4xx (diagnóstico):",
+  respostas4xx.length,
+  JSON.stringify(respostas4xx, null, 2),
+);
+fs.writeFileSync(
+  "e2e/.resultado-2016.json",
+  JSON.stringify({ resultados, consoleErros, redeErros, respostas4xx }, null, 2),
+);
 await browser.close();

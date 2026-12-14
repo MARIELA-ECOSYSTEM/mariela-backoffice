@@ -19,10 +19,10 @@ import { AcoesLinha } from "@/components/common/acoes-linha";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/common/states";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import {
-  ADQUIRENTE_VALORES_PADRAO,
   AdquirenteDialog,
   type AdquirenteFormValues,
 } from "@/components/cadastros/adquirente-dialog";
+import { ADQUIRENTE_VALORES_PADRAO } from "@/components/cadastros/valores-padrao";
 import {
   useAdquirentes,
   useAlterarStatusAdquirente,

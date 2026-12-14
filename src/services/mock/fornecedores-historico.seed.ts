@@ -43,7 +43,10 @@ export function historicoDoFornecedor(
   produtos: Produto[],
 ): FornecedorHistoricoItem[] {
   return historico
-    .filter((item) => produtos.find((registro) => registro.id === item.produtoId)?.fornecedorId === fornecedorId)
+    .filter(
+      (item) =>
+        produtos.find((registro) => registro.id === item.produtoId)?.fornecedorId === fornecedorId,
+    )
     .sort((a, b) => b.vinculadoEm.localeCompare(a.vinculadoEm));
 }
 

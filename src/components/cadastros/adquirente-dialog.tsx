@@ -83,13 +83,6 @@ const adquirenteSchema = z
 
 export type AdquirenteFormValues = z.infer<typeof adquirenteSchema>;
 
-export const ADQUIRENTE_VALORES_PADRAO: AdquirenteFormValues = {
-  nome: "",
-  ativo: true,
-  observacao: "",
-  tabelaTarifas: [],
-};
-
 /** Campos cujo nome no backend (`ApiFieldError.field`) corresponde exatamente ao campo do formulário. */
 const CAMPOS_MAPEAVEIS = ["nome", "observacao", "tabelaTarifas"] as const;
 

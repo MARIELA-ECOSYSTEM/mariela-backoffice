@@ -25,7 +25,7 @@ env:
 
 jobs:
   validacao:
-    name: TypeScript, testes unitários e build
+    name: TypeScript, lint, testes unitários e build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # Mesmas variáveis PÚBLICAS do `release.yml` (não são segredo). Exigidas pelo plugin de validação do
@@ -54,7 +54,11 @@ jobs:
         run: bun install --frozen-lockfile
 
       - name: TypeScript
-        run: bunx tsc --noEmit
+        run: bun run typecheck
+
+      # Etapa 5.9 — `eslint .` zerado (erros e avisos); o lint passa a ser obrigatório no CI.
+      - name: Lint (ESLint + Prettier)
+        run: bun run lint
 
       - name: Testes unitários (idempotência, reconciliação, efeitos posteriores)
         run: bun test tests/unit

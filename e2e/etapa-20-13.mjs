@@ -72,7 +72,11 @@ await tentar("configuracoes-seed", async () => {
   const c2 = await addItemLista("Cores", "Cores", `${TAG}-Cor`);
   const c3 = await addItemLista("Tamanhos", "Tamanhos", `${TAG}-M`);
   const c4 = await addItemLista("Tamanhos", "Tamanhos", `${TAG}-G`);
-  log("configuracoes-seed", c1 > 0 && c2 > 0 && c3 > 0 && c4 > 0, `categoria=${c1} cor=${c2} M=${c3} G=${c4}`);
+  log(
+    "configuracoes-seed",
+    c1 > 0 && c2 > 0 && c3 > 0 && c4 > 0,
+    `categoria=${c1} cor=${c2} M=${c3} G=${c4}`,
+  );
 });
 
 // ---------- CRIAR PRODUTO ----------
@@ -86,7 +90,9 @@ await tentar("produto-criar", async () => {
   await page.fill("#precoCusto", "50");
   await page.fill("#precoVenda", "100");
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith("/produtos") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().endsWith("/produtos") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Criar produto")'),
   ]);
   await page.waitForURL(/\/produtos\/[a-f0-9]+$/, { timeout: 10000 });
@@ -102,12 +108,21 @@ await tentar("variante-criar-sem-foto-video", async () => {
   await page.click(`[role="option"]:has-text("${TAG}-Cor")`);
   // Deliberadamente NÃO preenche #foto nem #video — é exatamente a regressão da 20.12.
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/variantes") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/variantes") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Adicionar")'),
   ]);
   await page.waitForTimeout(500);
-  const dialogFechou = !(await page.locator("#cor").isVisible().catch(() => false));
-  log("variante-criar-sem-foto-video", resp.ok() && dialogFechou, `httpStatus=${resp.status()} (esperado 201, confirma sem regressão da 20.12)`);
+  const dialogFechou = !(await page
+    .locator("#cor")
+    .isVisible()
+    .catch(() => false));
+  log(
+    "variante-criar-sem-foto-video",
+    resp.ok() && dialogFechou,
+    `httpStatus=${resp.status()} (esperado 201, confirma sem regressão da 20.12)`,
+  );
 });
 
 // ---------- ADICIONAR TAMANHO M ----------
@@ -116,9 +131,11 @@ await tentar("tamanho-M-adicionar", async () => {
   await page.waitForSelector("#tamanho", { timeout: 5000 });
   await page.click("#tamanho");
   await page.click(`[role="option"]:has-text("${TAG}-M")`);
-  await page.fill('#quantidade', "5");
+  await page.fill("#quantidade", "5");
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Adicionar")'),
   ]);
   await page.waitForTimeout(500);
@@ -131,9 +148,11 @@ await tentar("tamanho-G-adicionar", async () => {
   await page.waitForSelector("#tamanho", { timeout: 5000 });
   await page.click("#tamanho");
   await page.click(`[role="option"]:has-text("${TAG}-G")`);
-  await page.fill('#quantidade', "3");
+  await page.fill("#quantidade", "3");
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", { timeout: 8000 }),
+    page.waitForResponse((r) => r.url().includes("/tamanhos") && r.request().method() === "POST", {
+      timeout: 8000,
+    }),
     page.click('button[type="submit"]:has-text("Adicionar")'),
   ]);
   await page.waitForTimeout(500);
@@ -180,14 +199,21 @@ await tentar("excluir-M-confirmar", async () => {
   await page.click(`button[aria-label="Excluir tamanho ${TAG}-M"]`);
   await page.waitForSelector('[role="alertdialog"]', { timeout: 5000 });
   const [resp] = await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/tamanhos/") && r.request().method() === "DELETE", { timeout: 8000 }),
+    page.waitForResponse(
+      (r) => r.url().includes("/tamanhos/") && r.request().method() === "DELETE",
+      { timeout: 8000 },
+    ),
     page.click('[role="alertdialog"] button:has-text("Excluir")'),
   ]);
   await page.waitForTimeout(700);
   const corpo = await page.textContent("body");
   const mSumiu = !(corpo?.includes(`${TAG}-M`) ?? true);
   const gPermanece = corpo?.includes(`${TAG}-G`) ?? false;
-  log("excluir-M-confirmar", resp.ok() && mSumiu && gPermanece, `httpStatus=${resp.status()} M-sumiu=${mSumiu} G-permanece=${gPermanece}`);
+  log(
+    "excluir-M-confirmar",
+    resp.ok() && mSumiu && gPermanece,
+    `httpStatus=${resp.status()} M-sumiu=${mSumiu} G-permanece=${gPermanece}`,
+  );
   await page.screenshot({ path: "e2e/.evidencias-2013-02-apos-exclusao.png" });
 });
 
@@ -198,7 +224,11 @@ await tentar("reload-confirma-persistencia", async () => {
   const corpo = await page.textContent("body");
   const mAindaAusente = !(corpo?.includes(`${TAG}-M`) ?? true);
   const gAindaPresente = corpo?.includes(`${TAG}-G`) ?? false;
-  log("reload-confirma-persistencia", mAindaAusente && gAindaPresente, `M-ausente=${mAindaAusente} G-presente=${gAindaPresente}`);
+  log(
+    "reload-confirma-persistencia",
+    mAindaAusente && gAindaPresente,
+    `M-ausente=${mAindaAusente} G-presente=${gAindaPresente}`,
+  );
 });
 
 // ---------- GROUND TRUTH VIA API REAL ----------

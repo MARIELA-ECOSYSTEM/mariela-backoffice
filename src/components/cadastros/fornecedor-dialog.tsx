@@ -70,24 +70,6 @@ const fornecedorSchema = z.object({
 
 export type FornecedorFormValues = z.infer<typeof fornecedorSchema>;
 
-export const FORNECEDOR_VALORES_PADRAO: FornecedorFormValues = {
-  nome: "",
-  foto: "",
-  contato: "",
-  telefone: "",
-  email: "",
-  cnpj: "",
-  instagram: "",
-  observacao: "",
-  cep: "",
-  logradouro: "",
-  numero: "",
-  complemento: "",
-  bairro: "",
-  cidade: "",
-  estado: "",
-};
-
 export function FornecedorDialog({
   open,
   onOpenChange,

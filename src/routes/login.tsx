@@ -157,7 +157,8 @@ function LoginPage() {
  * estado "erro" (verificação indisponível), o login continua normal.
  */
 function AtualizacaoStatus({ updater }: { updater: UpdaterStatus }) {
-  const { estado, versaoAtual, versaoDisponivel, notas, erro, baixarAgora, tentarNovamente } = updater;
+  const { estado, versaoAtual, versaoDisponivel, notas, erro, baixarAgora, tentarNovamente } =
+    updater;
 
   const baseClass = "mt-6 flex items-center justify-center gap-2 text-center text-xs";
 
@@ -182,10 +183,17 @@ function AtualizacaoStatus({ updater }: { updater: UpdaterStatus }) {
       return (
         <div role="status" className="mt-6 flex flex-col items-center gap-2 text-center text-xs">
           <p className="text-muted-foreground" title={notas ?? undefined}>
-            Nova versão disponível: <span className="font-medium text-foreground">v{versaoDisponivel}</span>
+            Nova versão disponível:{" "}
+            <span className="font-medium text-foreground">v{versaoDisponivel}</span>
             {versaoAtual ? ` (atual: v${versaoAtual})` : ""}
           </p>
-          <Button type="button" variant="outline" size="sm" onClick={baixarAgora} className="gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={baixarAgora}
+            className="gap-1.5"
+          >
             <Download aria-hidden className="size-3.5" />
             Baixar atualização
           </Button>

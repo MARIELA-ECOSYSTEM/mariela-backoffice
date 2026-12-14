@@ -11,11 +11,8 @@ import { useFiltrosFacetados } from "@/hooks/use-filtros-facetados";
 import type { GrupoFacetaDef } from "@/lib/filtros/facetas";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { PeriodoCard } from "@/components/cadastros/periodo-card";
-import {
-  PERIODO_VALORES_PADRAO,
-  PeriodoDialog,
-  type PeriodoFormValues,
-} from "@/components/cadastros/periodo-dialog";
+import { PeriodoDialog, type PeriodoFormValues } from "@/components/cadastros/periodo-dialog";
+import { PERIODO_VALORES_PADRAO } from "@/components/cadastros/valores-padrao";
 import {
   useAlterarStatusCampanha,
   useAtualizarCampanha,

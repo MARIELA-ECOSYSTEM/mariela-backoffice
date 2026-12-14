@@ -13,7 +13,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { Toaster } from "@/components/ui/sonner";
 import { FaixaAmbiente } from "@/components/layout/faixa-ambiente";
-import { AuthProvider } from "@/hooks/use-auth";
+import { AuthProvider } from "@/hooks/auth-provider";
 import { useRealtimeSync } from "@/hooks/use-realtime";
 
 function NotFoundComponent() {

@@ -36,14 +36,6 @@ const clienteSchema = z.object({
 
 export type ClienteFormValues = z.infer<typeof clienteSchema>;
 
-export const CLIENTE_VALORES_PADRAO: ClienteFormValues = {
-  nome: "",
-  foto: "",
-  telefone: "",
-  dataNascimento: "",
-  observacao: "",
-};
-
 export function ClienteDialog({
   open,
   onOpenChange,

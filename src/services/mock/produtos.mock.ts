@@ -149,7 +149,11 @@ export function registerProdutosMocks(): void {
     // Integridade > conveniência: reduzir o preço de venda para menos do que
     // o preço promocional ativo quebraria o invariante "promocional < venda"
     // silenciosamente — bloqueado, ao invés de desativar a promoção sem avisar.
-    if (produto.ehPromocao && produto.precoPromocional && payload.precoVenda <= produto.precoPromocional) {
+    if (
+      produto.ehPromocao &&
+      produto.precoPromocional &&
+      payload.precoVenda <= produto.precoPromocional
+    ) {
       throw ApiError.validation("Dados inválidos.", [
         {
           field: "precoVenda",

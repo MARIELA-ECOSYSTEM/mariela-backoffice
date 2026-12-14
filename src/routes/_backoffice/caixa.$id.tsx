@@ -1,14 +1,6 @@
 import { useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  ArrowDownCircle,
-  ArrowLeft,
-  ArrowUpCircle,
-  HandCoins,
-  Lock,
-  MinusCircle,
-  PlusCircle,
-} from "lucide-react";
+import { ArrowLeft, HandCoins, Lock, MinusCircle, PlusCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/layout/page";
 import { Badge } from "@/components/ui/badge";

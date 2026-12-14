@@ -88,7 +88,7 @@ A futura substituição deverá ser:
 
 API MOCK
 
-   ↓
+↓
 
 API REST NestJS
 
@@ -118,17 +118,17 @@ Organizar o projeto aproximadamente assim:
 
 src/
 
-  components/
+components/
 
-  layouts/
+layouts/
 
-  pages/
+pages/
 
-  routes/
+routes/
 
-  hooks/
+hooks/
 
-  services/
+services/
 
     api/
 
@@ -168,7 +168,7 @@ src/
 
       campanhas.mock.ts
 
-  types/
+types/
 
     auth.ts
 
@@ -188,7 +188,7 @@ src/
 
     campanha.ts
 
-  utils/
+utils/
 
 Não é obrigatório seguir literalmente cada pasta caso a estrutura idiomática do projeto seja diferente, mas deve existir clara separação entre:
 
@@ -256,9 +256,9 @@ Toda API deve simular o formato:
 
 {
 
-  "data": {},
+"data": {},
 
-  "meta": {}
+"meta": {}
 
 }
 
@@ -266,7 +266,7 @@ ou:
 
 {
 
-  "data": {}
+"data": {}
 
 }
 
@@ -274,13 +274,13 @@ Erros:
 
 {
 
-  "statusCode": 400,
+"statusCode": 400,
 
-  "code": "VALIDATION_ERROR",
+"code": "VALIDATION_ERROR",
 
-  "message": "Dados inválidos.",
+"message": "Dados inválidos.",
 
-  "errors": [
+"errors": [
 
     {
 
@@ -290,7 +290,7 @@ Erros:
 
     }
 
-  ]
+]
 
 }
 
@@ -362,19 +362,19 @@ Criar layout principal:
 
 ┌───────────────────────────────────────────────┐
 
-│ Header                                        │
+│ Header │
 
 ├──────────────┬────────────────────────────────┤
 
-│              │                                │
+│ │ │
 
-│ Sidebar      │ Conteúdo                      │
+│ Sidebar │ Conteúdo │
 
-│              │                                │
+│ │ │
 
-│              │                                │
+│ │ │
 
-│              │                                │
+│ │ │
 
 └──────────────┴────────────────────────────────┘
 
@@ -396,25 +396,25 @@ Dashboard
 
 Catálogo
 
-  Produtos
+Produtos
 
-  Estoque
+Estoque
 
 Comercial
 
-  Clientes
+Clientes
 
-  Fornecedores
+Fornecedores
 
-  Vendas
+Vendas
 
-  Caixa
+Caixa
 
 Marketing
 
-  Coleções
+Coleções
 
-  Campanhas
+Campanhas
 
 Relatórios
 
@@ -512,9 +512,9 @@ Request:
 
 {
 
-  "usuario": "admin",
+"usuario": "admin",
 
-  "senha": "123456"
+"senha": "123456"
 
 }
 
@@ -522,7 +522,7 @@ Response:
 
 {
 
-  "data": {
+"data": {
 
     "accessToken": "mock-token",
 
@@ -536,7 +536,7 @@ Response:
 
     }
 
-  }
+}
 
 }
 
@@ -566,43 +566,43 @@ Modelo:
 
 {
 
-  id: string,
+id: string,
 
-  codProduto: string,
+codProduto: string,
 
-  nome: string,
+nome: string,
 
-  descricao?: string,
+descricao?: string,
 
-  categoria: string,
+categoria: string,
 
-  colecaoId?: string | null,
+colecaoId?: string | null,
 
-  campanhaId?: string | null,
+campanhaId?: string | null,
 
-  fornecedorId?: string | null,
+fornecedorId?: string | null,
 
-  precoCusto: number,
+precoCusto: number,
 
-  margemLucro: number,
+margemLucro: number,
 
-  precoVenda: number,
+precoVenda: number,
 
-  ehNovidade: boolean,
+ehNovidade: boolean,
 
-  ehPromocao: boolean,
+ehPromocao: boolean,
 
-  precoPromocional?: number | null,
+precoPromocional?: number | null,
 
-  quantidadeTotal: number,
+quantidadeTotal: number,
 
-  estoqueZeradoEm?: string | null,
+estoqueZeradoEm?: string | null,
 
-  variantes: Variante[],
+variantes: Variante[],
 
-  criadoEm: string,
+criadoEm: string,
 
-  atualizadoEm: string
+atualizadoEm: string
 
 }
 
@@ -616,19 +616,19 @@ Modelo:
 
 {
 
-  id: string,
+id: string,
 
-  codVariante: string,
+codVariante: string,
 
-  cor: string,
+cor: string,
 
-  quantidadeVariante: number,
+quantidadeVariante: number,
 
-  foto: string | null,
+foto: string | null,
 
-  video: string | null,
+video: string | null,
 
-  tamanhos: [
+tamanhos: [
 
     {
 
@@ -640,7 +640,7 @@ Modelo:
 
     }
 
-  ]
+]
 
 }
 
@@ -768,9 +768,9 @@ Estrutura:
 
 Produto
 
- └── quantidadeTotal
+└── quantidadeTotal
 
- └── variantes
+└── variantes
 
        └── quantidadeVariante
 
@@ -1166,7 +1166,7 @@ Modelo:
 
 {
 
-  loja: {
+loja: {
 
     nome: string,
 
@@ -1196,17 +1196,17 @@ Modelo:
 
     }
 
-  },
+},
 
-  categorias: string[],
+categorias: string[],
 
-  tamanhos: string[],
+tamanhos: string[],
 
-  cores: string[],
+cores: string[],
 
-  formasPagamento: string[],
+formasPagamento: string[],
 
-  atualizadoEm: string
+atualizadoEm: string
 
 }
 
@@ -1330,7 +1330,7 @@ Exemplo conceitual:
 
 useQuery({
 
-  queryKey: ['produtos']
+queryKey: ['produtos']
 
 })
 
@@ -1350,7 +1350,7 @@ Utilizar:
 
 React Hook Form
 
-+
+-
 
 Zod
 
