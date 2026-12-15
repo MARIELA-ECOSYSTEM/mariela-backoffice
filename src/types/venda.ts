@@ -74,6 +74,25 @@ export interface VendaResumo {
   status: StatusVenda;
 }
 
+/**
+ * Fase 7.1 — cópia reduzida (WebP, até 640×640) da foto da variante vendida, preservada com a venda no R2
+ * (`sales-snapshots/`), independente da galeria. `url`/dimensões só existem com `estado: "gerada"` (o arquivo existe).
+ * `pendente`: a cópia ainda está sendo gerada (ou aguarda retentativa); `falhou`: definitivo — a tela usa o fallback.
+ */
+export interface FotoSnapshotItem {
+  estado: "pendente" | "gerada" | "falhou";
+  origemMidiaId: string | null;
+  url: string | null;
+  largura: number | null;
+  altura: number | null;
+  tamanho: number | null;
+  contentType: string | null;
+  tentativas: number;
+  ultimoErro: string | null;
+  geradaEm: string | null;
+  atualizadoEm: string;
+}
+
 /** Item da venda — SNAPSHOT histórico: preços da época, nunca recalculados. */
 export interface ItemVenda {
   id: string;
@@ -85,7 +104,13 @@ export interface ItemVenda {
   codVariante: string | null;
   cor: string | null;
   tamanho: string | null;
+  /** URL da foto da GALERIA no momento da venda (Fase 7) — pode deixar de existir se a foto for excluída. */
   foto: string | null;
+  /**
+   * Fase 7.1 — cópia preservada da foto vendida. `null`/ausente: item sem foto ou venda anterior à Fase 7.1.
+   * Opcional só por compatibilidade com respostas antigas em cache; o backend sempre envia (padrão `null`).
+   */
+  fotoSnapshot?: FotoSnapshotItem | null;
   quantidade: number;
   /** Preço de tabela vigente no momento da venda. */
   precoOriginal: number;

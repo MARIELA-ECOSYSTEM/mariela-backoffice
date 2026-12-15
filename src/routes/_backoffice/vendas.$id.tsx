@@ -29,6 +29,7 @@ import {
   type AvisoOperacaoCancelamento,
 } from "@/components/vendas/cancelamento-dialog";
 import { RecebimentoDialog, type DadosRecebimento } from "@/components/vendas/recebimento-dialog";
+import { FotoItemVenda } from "@/components/vendas/foto-item-venda";
 import {
   useBaixarParcela,
   useCancelarVenda,
@@ -820,18 +821,8 @@ function VendaDetalhePage() {
                       key={item.id}
                       className="flex flex-wrap items-center gap-4 rounded-xl border border-border px-3 py-3"
                     >
-                      {item.foto ? (
-                        <img
-                          src={item.foto}
-                          alt={`${item.nome} — ${item.cor ?? "cor única"}`}
-                          loading="lazy"
-                          className="size-16 rounded-lg object-cover"
-                        />
-                      ) : (
-                        <div className="grid size-16 place-items-center rounded-lg bg-primary-soft/50 text-muted-foreground">
-                          <Package aria-hidden className="size-5" />
-                        </div>
-                      )}
+                      {/* Fase 7.1 — cópia preservada com a venda (ampliável); fallback enquanto não existe. */}
+                      <FotoItemVenda item={item} />
 
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
