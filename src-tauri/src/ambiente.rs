@@ -11,7 +11,11 @@
 //!    confere a configuração compilada e bloqueia o `tauri dev` comum (debug com a identidade oficial). Em caso de
 //!    erro o app mostra um aviso nativo e encerra — nunca recorre à identidade oficial.
 
-pub use crate::identidades::{Identidade, ISOLADO, OFICIAL};
+//!
+//! Fase 7.6.1 — terceiro ambiente: HOMOLOGAÇÃO desktop (feature `ambiente-homologacao`), build release com identidade,
+//! credencial, mutex e diretório de dados próprios, falando só com um Backend LOCAL (CSP conferida no `build.rs`).
+
+pub use crate::identidades::{Identidade, HOMOLOGACAO, ISOLADO, OFICIAL};
 
 #[cfg(all(feature = "ambiente-isolado", not(debug_assertions)))]
 compile_error!(
@@ -19,14 +23,28 @@ compile_error!(
      (sem debug_assertions). O build oficial de produção nunca a ativa."
 );
 
+#[cfg(all(feature = "ambiente-isolado", feature = "ambiente-homologacao"))]
+compile_error!(
+    "As features `ambiente-isolado` e `ambiente-homologacao` são mutuamente exclusivas. O build oficial de produção \
+     não ativa nenhuma das duas."
+);
+
 /// Identidade efetiva deste binário.
-#[cfg(not(feature = "ambiente-isolado"))]
+#[cfg(not(any(feature = "ambiente-isolado", feature = "ambiente-homologacao")))]
 pub const ATUAL: Identidade = OFICIAL;
 #[cfg(feature = "ambiente-isolado")]
 pub const ATUAL: Identidade = ISOLADO;
+#[cfg(all(feature = "ambiente-homologacao", not(feature = "ambiente-isolado")))]
+pub const ATUAL: Identidade = HOMOLOGACAO;
 
 /// `true` somente quando compilado com a feature `ambiente-isolado`.
 pub const ISOLADO_ATIVO: bool = cfg!(feature = "ambiente-isolado");
+
+/// Fase 7.6.1 — `true` somente quando compilado com a feature `ambiente-homologacao`.
+pub const HOMOLOGACAO_ATIVA: bool = cfg!(feature = "ambiente-homologacao");
+
+/// `true` somente no build oficial (nenhuma das features de ambiente).
+pub const OFICIAL_ATIVO: bool = !ISOLADO_ATIVO && !HOMOLOGACAO_ATIVA;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErroAmbiente {
@@ -65,14 +83,29 @@ pub fn decidir(
     identifier: &str,
     diretorio_redefinido: bool,
 ) -> Result<(), ErroAmbiente> {
-    let esperada = if isolado { ISOLADO } else { OFICIAL };
+    decidir_para(
+        if isolado { ISOLADO } else { OFICIAL },
+        depuracao,
+        identifier,
+        diretorio_redefinido,
+    )
+}
+
+/// Fase 7.6.1 — mesma regra, para qualquer identidade esperada (oficial, isolado ou homologação). Só a OFICIAL é
+/// barrada em debug: as outras duas têm identidade própria e nunca tocam os dados do app instalado.
+pub fn decidir_para(
+    esperada: Identidade,
+    depuracao: bool,
+    identifier: &str,
+    diretorio_redefinido: bool,
+) -> Result<(), ErroAmbiente> {
     if identifier != esperada.identifier {
         return Err(ErroAmbiente::IdentidadeDivergente);
     }
     if diretorio_redefinido {
         return Err(ErroAmbiente::DiretorioDeDadosRedefinido);
     }
-    if depuracao && !isolado {
+    if depuracao && esperada == OFICIAL {
         return Err(ErroAmbiente::DesenvolvimentoComIdentidadeOficial);
     }
     Ok(())
@@ -86,8 +119,8 @@ pub fn validar(config: &tauri::Config) -> Result<(), ErroAmbiente> {
             .windows
             .iter()
             .any(|janela| janela.data_directory.is_some());
-    decidir(
-        ISOLADO_ATIVO,
+    decidir_para(
+        ATUAL,
         cfg!(debug_assertions),
         &config.identifier,
         diretorio_redefinido,
@@ -136,10 +169,76 @@ mod testes {
     #[test]
     fn identidade_atual_segue_somente_a_feature() {
         assert_eq!(ISOLADO_ATIVO, cfg!(feature = "ambiente-isolado"));
+        assert_eq!(HOMOLOGACAO_ATIVA, cfg!(feature = "ambiente-homologacao"));
         if cfg!(feature = "ambiente-isolado") {
             assert_eq!(ATUAL, ISOLADO);
+        } else if cfg!(feature = "ambiente-homologacao") {
+            assert_eq!(ATUAL, HOMOLOGACAO);
         } else {
             assert_eq!(ATUAL, OFICIAL);
+            assert!(OFICIAL_ATIVO);
+        }
+    }
+
+    #[test]
+    fn identidade_de_homologacao_nao_compartilha_nada_com_as_outras() {
+        assert_eq!(HOMOLOGACAO.identifier, "com.mariela.backoffice.homologacao");
+        assert_eq!(
+            HOMOLOGACAO.alvo_credencial,
+            "com.mariela.backoffice.homologacao:sessao:v1"
+        );
+        assert_eq!(
+            HOMOLOGACAO.usuario_credencial,
+            "mariela-backoffice-homologacao"
+        );
+        assert_eq!(
+            HOMOLOGACAO.mutex,
+            "Local\\com.mariela.backoffice.homologacao.instancia-unica"
+        );
+        for outra in [OFICIAL, ISOLADO] {
+            assert!(!HOMOLOGACAO
+                .identifier
+                .eq_ignore_ascii_case(outra.identifier));
+            assert!(!HOMOLOGACAO
+                .alvo_credencial
+                .eq_ignore_ascii_case(outra.alvo_credencial));
+            assert!(!HOMOLOGACAO
+                .usuario_credencial
+                .eq_ignore_ascii_case(outra.usuario_credencial));
+            assert!(!HOMOLOGACAO.mutex.eq_ignore_ascii_case(outra.mutex));
+        }
+    }
+
+    #[test]
+    fn homologacao_inicia_em_release_e_debug_so_com_a_propria_identidade() {
+        for depuracao in [false, true] {
+            assert_eq!(
+                decidir_para(HOMOLOGACAO, depuracao, HOMOLOGACAO.identifier, false),
+                Ok(())
+            );
+            for id in [
+                OFICIAL.identifier,
+                ISOLADO.identifier,
+                "COM.MARIELA.BACKOFFICE.HOMOLOGACAO",
+                "",
+            ] {
+                assert_eq!(
+                    decidir_para(HOMOLOGACAO, depuracao, id, false),
+                    Err(ErroAmbiente::IdentidadeDivergente),
+                    "{id}"
+                );
+            }
+            assert_eq!(
+                decidir_para(HOMOLOGACAO, depuracao, HOMOLOGACAO.identifier, true),
+                Err(ErroAmbiente::DiretorioDeDadosRedefinido)
+            );
+        }
+        // O binário oficial nunca aceita a configuração de homologação.
+        for depuracao in [false, true] {
+            assert_eq!(
+                decidir(false, depuracao, HOMOLOGACAO.identifier, false),
+                Err(ErroAmbiente::IdentidadeDivergente)
+            );
         }
     }
 

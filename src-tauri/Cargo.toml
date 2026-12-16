@@ -49,3 +49,8 @@ default = []
 # por padrão nem pelo build oficial; não compila em perfil release (`ambiente.rs`) e exige a configuração isolada
 # (`build.rs`). Uso: `bun run tauri:isolado`.
 ambiente-isolado = []
+# Fase 7.6.1 — HOMOLOGAÇÃO desktop: build release com identidade, credencial, mutex e diretório de dados próprios
+# (`com.mariela.backoffice.homologacao`), sem instalador e com a CSP restrita ao Backend LOCAL (conferida no
+# `build.rs`). Nunca ativada por padrão nem pelo build oficial; exclusiva com `ambiente-isolado`. Uso:
+# `bun run tauri:homologacao`.
+ambiente-homologacao = []

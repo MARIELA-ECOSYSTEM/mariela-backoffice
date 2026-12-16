@@ -1,0 +1,25 @@
+{
+  "identifier": "com.mariela.backoffice.homologacao",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "[HOMOLOGAÇÃO] MARIELA Backoffice — Homologação",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 1120,
+        "minHeight": 720,
+        "resizable": true,
+        "center": true
+      }
+    ],
+    "security": {
+      "csp": {
+        "connect-src": "'self' ipc: http://ipc.localhost http://127.0.0.1:3076 https://*.r2.cloudflarestorage.com"
+      }
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

@@ -1,8 +1,9 @@
-//! Fase 22.8.8.7 (M7) — as DUAS identidades do aplicativo, como dados puros (sem `cfg`, sem dependências).
+//! Fase 22.8.8.7 (M7) — as identidades do aplicativo, como dados puros (sem `cfg`, sem dependências). Fase 7.6.1:
+//! oficial, isolado (desenvolvimento) e homologação.
 //!
 //! Este arquivo é compartilhado, pelo caminho, entre o crate (`ambiente.rs`) e o script de build (`build.rs`), para
 //! que as travas de compilação e as de inicialização comparem exatamente os mesmos valores. Qual identidade vale no
-//! binário é decidido SOMENTE pela feature `ambiente-isolado`, em `ambiente.rs`.
+//! binário é decidido SOMENTE pelas features `ambiente-isolado` e `ambiente-homologacao`, em `ambiente.rs`.
 //!
 //! Os valores OFICIAIS são exatamente os anteriores à M7 (`tauri.conf.json`, `cofre.rs`, `instancia.rs`): mudá-los
 //! faria o app instalado perder o acesso à sessão e aos dados já gravados.
@@ -35,4 +36,13 @@ pub const ISOLADO: Identidade = Identidade {
     alvo_credencial: "com.mariela.backoffice.isolado:sessao:v1",
     usuario_credencial: "mariela-backoffice-isolado",
     mutex: "Local\\com.mariela.backoffice.isolado.instancia-unica",
+};
+
+/// Fase 7.6.1 — HOMOLOGAÇÃO desktop (build release com a feature `ambiente-homologacao`, Backend LOCAL): nada em
+/// comum com a produção nem com o isolado.
+pub const HOMOLOGACAO: Identidade = Identidade {
+    identifier: "com.mariela.backoffice.homologacao",
+    alvo_credencial: "com.mariela.backoffice.homologacao:sessao:v1",
+    usuario_credencial: "mariela-backoffice-homologacao",
+    mutex: "Local\\com.mariela.backoffice.homologacao.instancia-unica",
 };

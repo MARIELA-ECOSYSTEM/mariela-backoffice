@@ -286,7 +286,7 @@ mod testes {
     fn mutex_segue_a_identidade_do_binario_e_os_ambientes_nao_se_bloqueiam() {
         use crate::ambiente::{ATUAL, ISOLADO, OFICIAL};
         assert_eq!(NOME_MUTEX, ATUAL.mutex);
-        if !cfg!(feature = "ambiente-isolado") {
+        if crate::ambiente::OFICIAL_ATIVO {
             assert_eq!(NOME_MUTEX, "Local\\com.mariela.backoffice.instancia-unica");
         }
         // Nomes de objetos do kernel não diferenciam maiúsculas: precisam diferir de verdade.

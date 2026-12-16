@@ -64,12 +64,16 @@ fn verificar_ambiente() {
     }
 
     let isolado = std::env::var_os("CARGO_FEATURE_AMBIENTE_ISOLADO").is_some();
+    // Fase 7.6.1 — terceira variante: homologação desktop (Backend local).
+    let homologacao = std::env::var_os("CARGO_FEATURE_AMBIENTE_HOMOLOGACAO").is_some();
     let depuracao = std::env::var_os("CARGO_CFG_DEBUG_ASSERTIONS").is_some();
     let base = std::fs::read_to_string(raiz.join("tauri.conf.json")).expect("tauri.conf.json");
     let tauri_config = std::env::var("TAURI_CONFIG").ok();
 
-    let resultado = build_ambiente::configuracao_efetiva(&base, tauri_config.as_deref())
-        .and_then(|efetiva| build_ambiente::verificar(isolado, depuracao, &efetiva));
+    let resultado =
+        build_ambiente::configuracao_efetiva(&base, tauri_config.as_deref()).and_then(|efetiva| {
+            build_ambiente::verificar_variantes(isolado, homologacao, depuracao, &efetiva)
+        });
     if let Err(motivo) = resultado {
         panic!("\n\nAMBIENTE INVÁLIDO: {motivo}\n");
     }

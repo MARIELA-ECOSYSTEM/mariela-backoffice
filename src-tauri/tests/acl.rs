@@ -507,6 +507,11 @@ fn configuracao_compilada_corresponde_a_identidade_do_binario() {
         assert_eq!(resultado, Ok(()));
         assert!(!config.bundle.active, "ambiente isolado sem empacotamento");
         assert!(config.app.windows[0].title.starts_with("[ISOLADO – TESTE]"));
+    } else if ambiente::HOMOLOGACAO_ATIVA {
+        // Fase 7.6.1 — homologação: identidade própria inicia em qualquer perfil, sem instalador.
+        assert_eq!(resultado, Ok(()));
+        assert!(!config.bundle.active, "homologação sem empacotamento");
+        assert!(config.app.windows[0].title.starts_with("[HOMOLOGAÇÃO]"));
     } else {
         // Executáveis de teste têm debug_assertions: oficial + debug é exatamente o `tauri dev` comum, bloqueado.
         assert_eq!(
@@ -531,7 +536,7 @@ fn diretorio_de_dados_do_webview2_deriva_do_identifier_do_ambiente() {
         dir.file_name().and_then(|n| n.to_str()),
         Some(ambiente::ATUAL.identifier)
     );
-    if ambiente::ISOLADO_ATIVO {
+    if !ambiente::OFICIAL_ATIVO {
         assert_ne!(
             dir.file_name().and_then(|n| n.to_str()),
             Some(ambiente::OFICIAL.identifier)

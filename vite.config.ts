@@ -18,6 +18,9 @@ import { loadEnv, type Plugin } from "vite";
  * "o build nunca deveria ter sido publicado" quanto "o build publicado nunca
  * deveria rodar assim".
  */
+/** Fase 7.6.1 — URL de API em loopback (`http://127.0.0.1` ou `http://localhost`, com porta opcional). */
+const API_LOCAL = /^http:\/\/(127\.0\.0\.1|localhost)(:\d{1,5})?(\/|$)/;
+
 function bloquearConfiguracaoInvalidaDeApi(): Plugin {
   return {
     name: "mariela:bloquear-configuracao-invalida-de-api",
@@ -35,6 +38,14 @@ function bloquearConfiguracaoInvalidaDeApi(): Plugin {
       if (!useMock && apiUrl === "") {
         throw new Error(
           "Configuração de ambiente inválida: VITE_USE_MOCK_API=false exige VITE_API_URL definida (nunca cai em Mock API silenciosamente).",
+        );
+      }
+      // Fase 7.6.1 — um build marcado como HOMOLOGAÇÃO só fala com um Backend LOCAL (loopback): nunca com a API de
+      // produção. Os builds de produção não definem VITE_AMBIENTE_HOMOLOGACAO, então esta regra não os afeta.
+      const homologacao = (env["VITE_AMBIENTE_HOMOLOGACAO"] ?? "").trim() !== "";
+      if (homologacao && !useMock && !API_LOCAL.test(apiUrl)) {
+        throw new Error(
+          "Configuração de ambiente inválida: build de homologação (VITE_AMBIENTE_HOMOLOGACAO) exige VITE_API_URL local (http://127.0.0.1:<porta>/… ou http://localhost:<porta>/…).",
         );
       }
     },

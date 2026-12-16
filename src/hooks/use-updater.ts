@@ -4,6 +4,14 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { USE_MOCK_API } from "@/services/api/client";
 
 /**
+ * Fase 7.6.1 — também desativado no build de HOMOLOGAÇÃO (`VITE_AMBIENTE_HOMOLOGACAO` definida): a CSP desse build
+ * só libera o Backend local, e a versão homologada não deve oferecer o instalador oficial. Os builds de produção não
+ * definem a variável, então neles nada muda.
+ */
+const HOMOLOGACAO = Boolean(import.meta.env.VITE_AMBIENTE_HOMOLOGACAO?.trim());
+const UPDATER_DESATIVADO = USE_MOCK_API || HOMOLOGACAO;
+
+/**
  * `desativado` — Fase 22.8.8.7 (M7): com a Mock API (obrigatória no ambiente isolado de desenvolvimento e proibida
  * em builds de produção por `client.ts` e pelo `vite.config.ts`), não há versão oficial a verificar: nenhuma
  * consulta ao GitHub e nenhum link de instalador. Em produção o comportamento não muda.
@@ -69,7 +77,9 @@ function versaoMaisNova(a: Semver, b: Semver): boolean {
  * nunca lança para fora do hook.
  */
 export function useUpdaterStatus(): UpdaterStatus {
-  const [estado, setEstado] = useState<EstadoUpdater>(USE_MOCK_API ? "desativado" : "verificando");
+  const [estado, setEstado] = useState<EstadoUpdater>(
+    UPDATER_DESATIVADO ? "desativado" : "verificando",
+  );
   const [versaoAtual, setVersaoAtual] = useState<string | null>(null);
   const [versaoDisponivel, setVersaoDisponivel] = useState<string | null>(null);
   const [notas, setNotas] = useState<string | null>(null);
@@ -79,7 +89,7 @@ export function useUpdaterStatus(): UpdaterStatus {
   const verificacaoEmAndamento = useRef(false);
 
   const verificar = useCallback(() => {
-    if (USE_MOCK_API) return; // M7: sem verificação de atualização fora da API real (ver `desativado`)
+    if (UPDATER_DESATIVADO) return; // M7 / 7.6.1: nem na Mock API nem na homologação (ver `desativado`)
     if (verificacaoEmAndamento.current) return;
     verificacaoEmAndamento.current = true;
     setEstado("verificando");

@@ -87,9 +87,10 @@ mod windows_nativo {
         /// Fase 22.8.8.7 (M7): no ambiente isolado, o alvo oficial é RECUSADO aqui — o único ponto de construção do
         /// cofre real; os campos são privados, então nenhuma operação isolada chega ao alvo oficial.
         pub(crate) fn com_alvo(alvo: &str) -> Self {
+            // Fase 7.6.1: vale para QUALQUER ambiente não oficial (isolado e homologação).
             assert!(
-                super::alvo_permitido(crate::ambiente::ISOLADO_ATIVO, alvo),
-                "ambiente isolado: o alvo oficial da sessão é proibido"
+                super::alvo_permitido(!crate::ambiente::OFICIAL_ATIVO, alvo),
+                "ambiente não oficial: o alvo oficial da sessão é proibido"
             );
             Self {
                 alvo: utf16_com_nul(alvo),
@@ -200,7 +201,7 @@ mod windows_nativo {
     #[cfg(test)]
     mod testes_identidade {
         use super::{utf16_com_nul, CofreWindows};
-        use crate::ambiente::{ATUAL, ISOLADO, OFICIAL};
+        use crate::ambiente::{ATUAL, HOMOLOGACAO, ISOLADO, OFICIAL};
 
         #[test]
         fn cofre_da_sessao_usa_o_alvo_e_o_usuario_da_identidade_do_binario() {
@@ -209,6 +210,9 @@ mod windows_nativo {
             assert_eq!(cofre.usuario, utf16_com_nul(ATUAL.usuario_credencial));
             if cfg!(feature = "ambiente-isolado") {
                 assert_eq!(cofre.alvo, utf16_com_nul(ISOLADO.alvo_credencial));
+                assert_ne!(cofre.alvo, utf16_com_nul(OFICIAL.alvo_credencial));
+            } else if cfg!(feature = "ambiente-homologacao") {
+                assert_eq!(cofre.alvo, utf16_com_nul(HOMOLOGACAO.alvo_credencial));
                 assert_ne!(cofre.alvo, utf16_com_nul(OFICIAL.alvo_credencial));
             } else {
                 assert_eq!(cofre.alvo, utf16_com_nul(OFICIAL.alvo_credencial));
@@ -229,6 +233,20 @@ mod windows_nativo {
         fn cofre_isolado_recusa_o_alvo_oficial_com_outras_maiusculas() {
             let _ = CofreWindows::com_alvo("COM.MARIELA.BACKOFFICE:SESSAO:V1");
         }
+
+        #[cfg(feature = "ambiente-homologacao")]
+        #[test]
+        #[should_panic(expected = "alvo oficial da sessão é proibido")]
+        fn cofre_de_homologacao_recusa_o_alvo_oficial() {
+            let _ = CofreWindows::com_alvo(OFICIAL.alvo_credencial);
+        }
+
+        #[cfg(feature = "ambiente-homologacao")]
+        #[test]
+        #[should_panic(expected = "alvo oficial da sessão é proibido")]
+        fn cofre_de_homologacao_recusa_o_alvo_oficial_com_outras_maiusculas() {
+            let _ = CofreWindows::com_alvo("Com.Mariela.Backoffice:Sessao:V1");
+        }
     }
 }
 
@@ -242,7 +260,7 @@ mod testes_alvo {
     fn constantes_do_cofre_seguem_a_identidade_do_binario() {
         assert_eq!(ALVO_SESSAO, ATUAL.alvo_credencial);
         assert_eq!(USUARIO_CREDENCIAL, ATUAL.usuario_credencial);
-        if !cfg!(feature = "ambiente-isolado") {
+        if crate::ambiente::OFICIAL_ATIVO {
             assert_eq!(ALVO_SESSAO, "com.mariela.backoffice:sessao:v1");
             assert_eq!(USUARIO_CREDENCIAL, "mariela-backoffice");
         }

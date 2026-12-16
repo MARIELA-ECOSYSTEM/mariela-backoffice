@@ -87,13 +87,31 @@ pub fn verificar(isolado: bool, depuracao: bool, efetiva: &Value) -> Result<(), 
         (false, _) => {
             return Err(format!(
                 "configuração com identifier `{identifier}` sem a feature correspondente (o build oficial exige \
-                 `{}`; a configuração isolada exige `--features ambiente-isolado`)",
+                 `{}`; a configuração isolada exige `--features ambiente-isolado`; a de homologação, \
+                 `--features ambiente-homologacao`)",
                 OFICIAL.identifier
             ))
         }
     }
 
-    // O diretório de dados do WebView2 precisa derivar SOMENTE do identifier.
+    verificar_diretorio_de_dados(efetiva)?;
+
+    if isolado {
+        let bundle_ativo = efetiva
+            .get("bundle")
+            .and_then(|b| b.get("active"))
+            .and_then(Value::as_bool);
+        if bundle_ativo != Some(false) {
+            return Err(
+                "a configuração isolada precisa desabilitar o empacotamento (`bundle.active: false`)".into(),
+            );
+        }
+    }
+    Ok(())
+}
+
+/// O diretório de dados do WebView2 precisa derivar SOMENTE do identifier (todos os ambientes).
+fn verificar_diretorio_de_dados(efetiva: &Value) -> Result<(), String> {
     let app = efetiva.get("app").cloned().unwrap_or(Value::Null);
     if definido(
         &app,
@@ -112,17 +130,133 @@ pub fn verificar(isolado: bool, depuracao: bool, efetiva: &Value) -> Result<(), 
     {
         return Err("uma janela redefine `dataDirectory`: proibido".into());
     }
+    Ok(())
+}
 
-    if isolado {
-        let bundle_ativo = efetiva
-            .get("bundle")
-            .and_then(|b| b.get("active"))
-            .and_then(Value::as_bool);
-        if bundle_ativo != Some(false) {
-            return Err(
-                "a configuração isolada precisa desabilitar o empacotamento (`bundle.active: false`)".into(),
-            );
-        }
+/// Fase 7.6.1 — prefixo obrigatório do título das janelas do app de homologação.
+pub const PREFIXO_TITULO_HOMOLOGACAO: &str = "[HOMOLOGAÇÃO]";
+
+/// Fase 7.6.1 — fontes aceitas no `connect-src` do app de HOMOLOGAÇÃO: o próprio app, o IPC do Tauri, o Backend
+/// LOCAL (`http://127.0.0.1:<porta>`, exatamente) e o endpoint S3 do R2 (o PUT da URL pré-assinada da galeria vai
+/// direto ao bucket). Qualquer outra — em especial a API de produção — reprova o build.
+pub fn fonte_permitida_na_homologacao(fonte: &str) -> bool {
+    match fonte {
+        "'self'" | "ipc:" | "http://ipc.localhost" | "https://*.r2.cloudflarestorage.com" => true,
+        _ => porta_do_backend_local(fonte).is_some(),
+    }
+}
+
+/// `http://127.0.0.1:<porta>` (sem caminho, porta 1–65535, nunca a 27017 do MongoDB) → porta.
+pub fn porta_do_backend_local(fonte: &str) -> Option<u16> {
+    let porta = fonte.strip_prefix("http://127.0.0.1:")?;
+    if porta.is_empty() || porta.len() > 5 || !porta.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    match porta.parse::<u16>() {
+        Ok(p) if p != 0 && p != 27017 => Some(p),
+        _ => None,
+    }
+}
+
+/// Fontes do `connect-src` da configuração efetiva (string separada por espaços ou lista, como no Tauri).
+fn fontes_connect_src(efetiva: &Value) -> Option<Vec<String>> {
+    let diretiva = efetiva
+        .get("app")?
+        .get("security")?
+        .get("csp")?
+        .get("connect-src")?;
+    let fontes: Vec<String> = match diretiva {
+        Value::String(s) => s.split_whitespace().map(str::to_owned).collect(),
+        Value::Array(lista) => lista
+            .iter()
+            .map(|v| v.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?,
+        _ => return None,
+    };
+    Some(fontes)
+}
+
+/// Fase 7.6.1 — regras de build com as TRÊS variantes. `homologacao` = feature `ambiente-homologacao`. Sem ela, as
+/// regras são exatamente as de [`verificar`] (oficial e isolado não mudam).
+pub fn verificar_variantes(
+    isolado: bool,
+    homologacao: bool,
+    depuracao: bool,
+    efetiva: &Value,
+) -> Result<(), String> {
+    use crate::identidades::HOMOLOGACAO;
+
+    if isolado && homologacao {
+        return Err(
+            "as features `ambiente-isolado` e `ambiente-homologacao` são mutuamente exclusivas"
+                .into(),
+        );
+    }
+    if !homologacao {
+        return verificar(isolado, depuracao, efetiva);
+    }
+
+    let identifier = efetiva
+        .get("identifier")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if identifier != HOMOLOGACAO.identifier {
+        return Err(format!(
+            "feature `ambiente-homologacao` ativa sem a configuração de homologação (identifier efetivo \
+             `{identifier}`; esperado `{}`). Use: bun run tauri:homologacao",
+            HOMOLOGACAO.identifier
+        ));
+    }
+
+    verificar_diretorio_de_dados(efetiva)?;
+
+    // Nunca gera instalador: o executável de homologação não pode substituir o app instalado.
+    let bundle_ativo = efetiva
+        .get("bundle")
+        .and_then(|b| b.get("active"))
+        .and_then(Value::as_bool);
+    if bundle_ativo != Some(false) {
+        return Err(
+            "a configuração de homologação precisa desabilitar o empacotamento (`bundle.active: false`)".into(),
+        );
+    }
+
+    let janelas = efetiva
+        .get("app")
+        .and_then(|a| a.get("windows"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if janelas.is_empty()
+        || !janelas.iter().all(|j| {
+            j.get("title")
+                .and_then(Value::as_str)
+                .is_some_and(|t| t.starts_with(PREFIXO_TITULO_HOMOLOGACAO))
+        })
+    {
+        return Err(format!(
+            "toda janela da homologação precisa de título iniciado por `{PREFIXO_TITULO_HOMOLOGACAO}`"
+        ));
+    }
+
+    let fontes = fontes_connect_src(efetiva).ok_or_else(|| {
+        "a configuração de homologação precisa de uma CSP com `connect-src` explícito".to_string()
+    })?;
+    if let Some(proibida) = fontes.iter().find(|f| !fonte_permitida_na_homologacao(f)) {
+        return Err(format!(
+            "`connect-src` da homologação com destino não permitido: `{proibida}` (aceitos: 'self', ipc:, \
+             http://ipc.localhost, http://127.0.0.1:<porta> e https://*.r2.cloudflarestorage.com)"
+        ));
+    }
+    let backends: Vec<u16> = fontes
+        .iter()
+        .filter_map(|f| porta_do_backend_local(f))
+        .collect();
+    if backends.len() != 1 {
+        return Err(format!(
+            "`connect-src` da homologação precisa liberar exatamente UM Backend local (encontrados: {})",
+            backends.len()
+        ));
     }
     Ok(())
 }

@@ -2,9 +2,10 @@
 //! Complementam os testes negativos de compilação (o `build.rs` executado de verdade pelo cargo/CLI).
 
 use crate::build_ambiente::{
-    arquivos_automaticos_presentes, configuracao_efetiva, mesclar, verificar,
+    arquivos_automaticos_presentes, configuracao_efetiva, mesclar, porta_do_backend_local,
+    verificar, verificar_variantes,
 };
-use crate::identidades::{ISOLADO, OFICIAL};
+use crate::identidades::{HOMOLOGACAO, ISOLADO, OFICIAL};
 use serde_json::{json, Value};
 
 fn ler(nome: &str) -> String {
@@ -168,6 +169,218 @@ fn mescla_segue_a_rfc_7386() {
         &json!({ "a": null, "b": { "c": 9 }, "l": [7], "n": "x" }),
     );
     assert_eq!(alvo, json!({ "b": { "c": 9, "d": 3 }, "l": [7], "n": "x" }));
+}
+
+// ─── Fase 7.6.1: variante de HOMOLOGAÇÃO desktop ─────────────────────────────────────────────────────────────────
+
+fn homologacao() -> Value {
+    configuracao_efetiva(
+        &ler("tauri.conf.json"),
+        Some(&ler("tauri.homologacao.conf.json")),
+    )
+    .unwrap()
+}
+
+#[test]
+fn homologacao_compila_em_release_e_debug_com_feature_e_configuracao() {
+    for depuracao in [false, true] {
+        assert_eq!(
+            verificar_variantes(false, true, depuracao, &homologacao()),
+            Ok(())
+        );
+    }
+}
+
+#[test]
+fn sem_a_feature_de_homologacao_as_regras_antigas_nao_mudam() {
+    assert_eq!(verificar_variantes(false, false, false, &oficial()), Ok(()));
+    assert_eq!(verificar_variantes(true, false, true, &isolada()), Ok(()));
+    assert!(verificar_variantes(true, false, false, &isolada()).is_err());
+}
+
+#[test]
+fn features_isolado_e_homologacao_juntas_falham() {
+    for base in [oficial(), isolada(), homologacao()] {
+        let erro = verificar_variantes(true, true, true, &base).unwrap_err();
+        assert!(erro.contains("mutuamente exclusivas"), "{erro}");
+    }
+}
+
+#[test]
+fn feature_de_homologacao_sem_a_configuracao_falha() {
+    for base in [oficial(), isolada()] {
+        let erro = verificar_variantes(false, true, false, &base).unwrap_err();
+        assert!(erro.contains("sem a configuração de homologação"), "{erro}");
+    }
+}
+
+#[test]
+fn configuracao_de_homologacao_sem_a_feature_falha_em_qualquer_perfil() {
+    for depuracao in [true, false] {
+        let erro = verificar_variantes(false, false, depuracao, &homologacao()).unwrap_err();
+        assert!(erro.contains("sem a feature"), "{erro}");
+        assert!(verificar_variantes(true, false, true, &homologacao()).is_err());
+    }
+}
+
+#[test]
+fn homologacao_nunca_gera_instalador() {
+    let mut efetiva = homologacao();
+    efetiva["bundle"]["active"] = json!(true);
+    assert!(verificar_variantes(false, true, false, &efetiva).is_err());
+    efetiva["bundle"].as_object_mut().unwrap().remove("active");
+    assert!(verificar_variantes(false, true, false, &efetiva).is_err());
+}
+
+#[test]
+fn homologacao_recusa_a_api_de_producao_e_qualquer_destino_externo_no_connect_src() {
+    for extra in [
+        "https://mariela-backend.onrender.com",
+        "https://*.onrender.com",
+        "https://api.github.com",
+        "http://localhost:3076",
+        "http://127.0.0.1",
+        "http://127.0.0.1:3076/api/v1",
+        "http://127.0.0.1:27017",
+        "https://127.0.0.1:3076",
+        "*",
+        "https:",
+        "http:",
+    ] {
+        let mut efetiva = homologacao();
+        let atual = efetiva["app"]["security"]["csp"]["connect-src"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        efetiva["app"]["security"]["csp"]["connect-src"] = json!(format!("{atual} {extra}"));
+        let erro = verificar_variantes(false, true, false, &efetiva).unwrap_err();
+        assert!(erro.contains("não permitido"), "{extra}: {erro}");
+    }
+}
+
+#[test]
+fn homologacao_exige_exatamente_um_backend_local_e_csp_explicita() {
+    let mut sem_backend = homologacao();
+    sem_backend["app"]["security"]["csp"]["connect-src"] =
+        json!("'self' ipc: http://ipc.localhost");
+    assert!(verificar_variantes(false, true, false, &sem_backend)
+        .unwrap_err()
+        .contains("exatamente UM"));
+
+    let mut dois = homologacao();
+    dois["app"]["security"]["csp"]["connect-src"] =
+        json!(["'self'", "http://127.0.0.1:3076", "http://127.0.0.1:3077"]);
+    assert!(verificar_variantes(false, true, false, &dois)
+        .unwrap_err()
+        .contains("exatamente UM"));
+
+    let mut lista = homologacao();
+    lista["app"]["security"]["csp"]["connect-src"] =
+        json!(["'self'", "ipc:", "http://127.0.0.1:4000"]);
+    assert_eq!(verificar_variantes(false, true, false, &lista), Ok(()));
+
+    let mut sem_csp = homologacao();
+    sem_csp["app"]["security"]["csp"] = Value::Null;
+    assert!(verificar_variantes(false, true, false, &sem_csp).is_err());
+}
+
+#[test]
+fn homologacao_exige_titulo_identificavel_e_diretorio_de_dados_derivado_do_identifier() {
+    let mut sem_titulo = homologacao();
+    sem_titulo["app"]["windows"][0]["title"] = json!("MARIELA Backoffice");
+    assert!(verificar_variantes(false, true, false, &sem_titulo).is_err());
+    for patch in [
+        json!({ "app": { "appDirectoriesOverride": "./app-data" } }),
+        json!({ "app": { "windows": [{ "label": "main", "title": "[HOMOLOGAÇÃO] x", "dataDirectory": "x" }] } }),
+    ] {
+        let mut efetiva = homologacao();
+        mesclar(&mut efetiva, &patch);
+        assert!(
+            verificar_variantes(false, true, false, &efetiva).is_err(),
+            "{patch}"
+        );
+    }
+}
+
+#[test]
+fn configuracao_de_homologacao_efetiva_tem_a_identidade_e_a_csp_esperadas() {
+    let efetiva = homologacao();
+    assert_eq!(efetiva["identifier"], json!(HOMOLOGACAO.identifier));
+    assert_eq!(efetiva["bundle"]["active"], json!(false));
+    let janelas = efetiva["app"]["windows"].as_array().unwrap();
+    assert_eq!(janelas.len(), 1);
+    assert_eq!(janelas[0]["label"], json!("main"));
+    let csp = &efetiva["app"]["security"]["csp"];
+    let connect = csp["connect-src"].as_str().unwrap();
+    assert!(!connect.contains("onrender"));
+    assert!(!connect.contains("github"));
+    assert!(connect.contains("http://127.0.0.1:3076"));
+    // Só o `connect-src` muda: as demais diretivas são as da produção.
+    let mut csp_sem_connect = csp.clone();
+    let mut oficial_sem_connect = oficial()["app"]["security"]["csp"].clone();
+    csp_sem_connect
+        .as_object_mut()
+        .unwrap()
+        .remove("connect-src");
+    oficial_sem_connect
+        .as_object_mut()
+        .unwrap()
+        .remove("connect-src");
+    assert_eq!(csp_sem_connect, oficial_sem_connect);
+    // Nenhum arquivo de homologação é mesclado automaticamente pelo Tauri.
+    assert!(arquivos_automaticos_presentes(|n| n == "tauri.homologacao.conf.json").is_empty());
+}
+
+#[test]
+fn configuracao_de_homologacao_so_toca_identidade_janela_csp_e_empacotamento() {
+    let patch: Value = serde_json::from_str(&ler("tauri.homologacao.conf.json")).unwrap();
+    let mut chaves: Vec<&str> = patch
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    chaves.sort_unstable();
+    assert_eq!(chaves, ["app", "bundle", "identifier"]);
+    let mut app: Vec<&str> = patch["app"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    app.sort_unstable();
+    assert_eq!(app, ["security", "windows"]);
+    let seguranca: Vec<&str> = patch["app"]["security"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(seguranca, ["csp"]);
+    let csp: Vec<&str> = patch["app"]["security"]["csp"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(csp, ["connect-src"]);
+}
+
+#[test]
+fn identidade_de_homologacao_e_distinta() {
+    assert_ne!(HOMOLOGACAO.identifier, OFICIAL.identifier);
+    assert_ne!(HOMOLOGACAO.identifier, ISOLADO.identifier);
+    assert_eq!(porta_do_backend_local("http://127.0.0.1:3076"), Some(3076));
+    for invalida in [
+        "http://127.0.0.1:",
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:65536",
+        "http://127.0.0.1:27017",
+        "http://127.0.0.1:30a",
+        "http://127.0.0.1:3076/",
+    ] {
+        assert_eq!(porta_do_backend_local(invalida), None, "{invalida}");
+    }
 }
 
 #[test]
