@@ -4,6 +4,7 @@
  *
  *   bun run tauri:homologacao                 (porta 3076)
  *   bun run tauri:homologacao -- --porta=3080
+ *   bun run tauri:homologacao -- --r2-origem=https://<bucket>.<conta>.r2.cloudflarestorage.com   (Fase 7.6.2)
  *
  * Execute a partir da raiz de um clone LIMPO, sem arquivos .env*.
  *
@@ -60,10 +61,53 @@ export function lerPorta(argumentos) {
   return porta;
 }
 
+/**
+ * Fase 7.6.2 — origem EXATA do endpoint S3 do bucket (formato da URL pré-assinada, virtual-host):
+ * `https://<bucket>.<id da conta, 32 hex>.r2.cloudflarestorage.com`. Mesma regra de `origem_exata_do_r2` (build.rs).
+ */
+export const ORIGEM_R2_EXATA =
+  /^https:\/\/[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\.[0-9a-f]{32}\.r2\.cloudflarestorage\.com$/;
+
+/**
+ * Fase 7.6.2 — argumentos: `--porta=<n>` e `--r2-origem=<origem exata do bucket>`, cada um no máximo uma vez (também
+ * na forma `--opcao valor`). Sem `--r2-origem`, a CSP não libera nenhum R2 (o upload da galeria fica bloqueado).
+ */
+export function lerArgumentos(argumentos) {
+  const valores = new Map();
+  for (let i = 0; i < argumentos.length; i += 1) {
+    const atual = argumentos[i];
+    const [nome, embutido] = atual.includes("=")
+      ? [atual.slice(0, atual.indexOf("=")), atual.slice(atual.indexOf("=") + 1)]
+      : [atual, undefined];
+    if (nome !== "--porta" && nome !== "--r2-origem") {
+      throw new Error(
+        "argumentos aceitos: --porta=<1024–65535> e --r2-origem=<origem exata do bucket>.",
+      );
+    }
+    if (valores.has(nome)) throw new Error(`argumento repetido: ${nome}.`);
+    const valor = embutido ?? argumentos[++i];
+    if (valor === undefined) throw new Error(`${nome} exige um valor.`);
+    valores.set(nome, valor);
+  }
+  const porta = valores.has("--porta")
+    ? lerPorta([`--porta=${valores.get("--porta")}`])
+    : PORTA_PADRAO;
+  const origemR2 = valores.get("--r2-origem") ?? null;
+  if (origemR2 !== null && !ORIGEM_R2_EXATA.test(origemR2)) {
+    throw new Error(
+      "--r2-origem inválida: use a origem EXATA do bucket (https://<bucket>.<conta>.r2.cloudflarestorage.com), sem curinga, caminho nem barra final.",
+    );
+  }
+  return { porta, origemR2 };
+}
+
 export const urlDaApi = (porta) => `http://127.0.0.1:${porta}/api/v1`;
 
-/** Configuração de homologação com a porta escolhida no `connect-src` (exatamente uma ocorrência). */
-export function configuracaoComPorta(textoVersionado, porta) {
+/**
+ * Configuração de homologação com a porta escolhida no `connect-src` (exatamente uma ocorrência) e, se informada, a
+ * origem EXATA do bucket do R2 (Fase 7.6.2 — nunca um curinga).
+ */
+export function configuracaoComPorta(textoVersionado, porta, origemR2 = null) {
   const config = JSON.parse(textoVersionado);
   const fontes = String(config?.app?.security?.csp?.["connect-src"] ?? "").split(/\s+/);
   if (fontes.filter((f) => f === ORIGEM_VERSIONADA).length !== 1) {
@@ -71,9 +115,16 @@ export function configuracaoComPorta(textoVersionado, porta) {
       `${CONFIG_HOMOLOGACAO}: connect-src precisa conter exatamente ${ORIGEM_VERSIONADA}.`,
     );
   }
-  config.app.security.csp["connect-src"] = fontes
-    .map((f) => (f === ORIGEM_VERSIONADA ? `http://127.0.0.1:${porta}` : f))
-    .join(" ");
+  if (fontes.some((f) => f.includes("r2.cloudflarestorage.com"))) {
+    throw new Error(`${CONFIG_HOMOLOGACAO}: connect-src versionado não pode conter origem do R2.`);
+  }
+  if (origemR2 !== null && !ORIGEM_R2_EXATA.test(origemR2)) {
+    throw new Error("origem do R2 inválida.");
+  }
+  config.app.security.csp["connect-src"] = [
+    ...fontes.map((f) => (f === ORIGEM_VERSIONADA ? `http://127.0.0.1:${porta}` : f)),
+    ...(origemR2 ? [origemR2] : []),
+  ].join(" ");
   return config;
 }
 
@@ -135,8 +186,9 @@ function recusar(motivo) {
 
 function main() {
   let porta;
+  let origemR2;
   try {
-    porta = lerPorta(process.argv.slice(2));
+    ({ porta, origemR2 } = lerArgumentos(process.argv.slice(2)));
   } catch (erro) {
     recusar(erro instanceof Error ? erro.message : String(erro));
   }
@@ -156,7 +208,7 @@ function main() {
   }
   let config;
   try {
-    config = configuracaoComPorta(readFileSync(arquivoConfig, "utf8"), porta);
+    config = configuracaoComPorta(readFileSync(arquivoConfig, "utf8"), porta, origemR2);
   } catch (erro) {
     recusar(erro instanceof Error ? erro.message : String(erro));
   }
@@ -169,6 +221,11 @@ function main() {
   console.log(
     `[tauri:homologacao] HOMOLOGAÇÃO: identidade com.mariela.backoffice.homologacao, API ${urlDaApi(porta)}, ` +
       "perfil release, sem instalador.",
+  );
+  console.log(
+    origemR2
+      ? `[tauri:homologacao] R2: CSP libera SOMENTE ${origemR2}.`
+      : "[tauri:homologacao] R2: nenhuma origem liberada na CSP (sem --r2-origem, o upload da galeria fica bloqueado).",
   );
   const filho = spawn("bun", argumentosTauri(caminhoConfig), {
     cwd: raiz,

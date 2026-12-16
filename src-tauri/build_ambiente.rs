@@ -136,14 +136,41 @@ fn verificar_diretorio_de_dados(efetiva: &Value) -> Result<(), String> {
 /// Fase 7.6.1 — prefixo obrigatório do título das janelas do app de homologação.
 pub const PREFIXO_TITULO_HOMOLOGACAO: &str = "[HOMOLOGAÇÃO]";
 
-/// Fase 7.6.1 — fontes aceitas no `connect-src` do app de HOMOLOGAÇÃO: o próprio app, o IPC do Tauri, o Backend
-/// LOCAL (`http://127.0.0.1:<porta>`, exatamente) e o endpoint S3 do R2 (o PUT da URL pré-assinada da galeria vai
-/// direto ao bucket). Qualquer outra — em especial a API de produção — reprova o build.
+/// Fase 7.6.1 — fontes aceitas no `connect-src` do app de HOMOLOGAÇÃO: o próprio app, o IPC do Tauri e o Backend
+/// LOCAL (`http://127.0.0.1:<porta>`, exatamente). Fase 7.6.2: o R2 só pela origem EXATA do bucket
+/// (`https://<bucket>.<conta>.r2.cloudflarestorage.com`, ver [`origem_exata_do_r2`]) — nunca por curinga.
+/// Qualquer outra — em especial a API de produção — reprova o build.
 pub fn fonte_permitida_na_homologacao(fonte: &str) -> bool {
     match fonte {
-        "'self'" | "ipc:" | "http://ipc.localhost" | "https://*.r2.cloudflarestorage.com" => true,
-        _ => porta_do_backend_local(fonte).is_some(),
+        "'self'" | "ipc:" | "http://ipc.localhost" => true,
+        _ => porta_do_backend_local(fonte).is_some() || origem_exata_do_r2(fonte),
     }
+}
+
+/// Fase 7.6.2 — origem EXATA do endpoint S3 do bucket no R2, no formato da URL pré-assinada (virtual-host):
+/// `https://<bucket>.<id da conta>.r2.cloudflarestorage.com`, sem curinga, caminho, porta nem barra final.
+/// `bucket`: 3–63 caracteres, minúsculas, dígitos e hífen (sem começar/terminar com hífen); conta: 32 hexadecimais.
+pub fn origem_exata_do_r2(fonte: &str) -> bool {
+    let Some(host) = fonte
+        .strip_prefix("https://")
+        .and_then(|h| h.strip_suffix(".r2.cloudflarestorage.com"))
+    else {
+        return false;
+    };
+    let Some((bucket, conta)) = host.split_once('.') else {
+        return false;
+    };
+    let bucket_valido = (3..=63).contains(&bucket.len())
+        && bucket
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !bucket.starts_with('-')
+        && !bucket.ends_with('-');
+    let conta_valida = conta.len() == 32
+        && conta
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    bucket_valido && conta_valida
 }
 
 /// `http://127.0.0.1:<porta>` (sem caminho, porta 1–65535, nunca a 27017 do MongoDB) → porta.
@@ -245,8 +272,14 @@ pub fn verificar_variantes(
     if let Some(proibida) = fontes.iter().find(|f| !fonte_permitida_na_homologacao(f)) {
         return Err(format!(
             "`connect-src` da homologação com destino não permitido: `{proibida}` (aceitos: 'self', ipc:, \
-             http://ipc.localhost, http://127.0.0.1:<porta> e https://*.r2.cloudflarestorage.com)"
+             http://ipc.localhost, http://127.0.0.1:<porta> e a origem EXATA do bucket \
+             https://<bucket>.<conta>.r2.cloudflarestorage.com)"
         ));
+    }
+    if fontes.iter().filter(|f| origem_exata_do_r2(f)).count() > 1 {
+        return Err(
+            "`connect-src` da homologação pode liberar no máximo UMA origem de bucket do R2".into(),
+        );
     }
     let backends: Vec<u16> = fontes
         .iter()

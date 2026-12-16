@@ -29,17 +29,12 @@ describe("configuração versionada de homologação", () => {
     expect(c.app.appDirectoriesOverride).toBeUndefined();
   });
 
-  test("connect-src: só o app, o IPC, o Backend local e o R2 — nunca a API de produção nem o GitHub", () => {
+  test("connect-src versionado: só o app, o IPC e o Backend local — sem R2 genérico, produção nem GitHub", () => {
     const fontes: string[] = JSON.parse(VERSIONADA).app.security.csp["connect-src"].split(/\s+/);
-    expect(fontes).toEqual([
-      "'self'",
-      "ipc:",
-      "http://ipc.localhost",
-      "http://127.0.0.1:3076",
-      "https://*.r2.cloudflarestorage.com",
-    ]);
+    expect(fontes).toEqual(["'self'", "ipc:", "http://ipc.localhost", "http://127.0.0.1:3076"]);
     expect(VERSIONADA).not.toContain(h.API_PRODUCAO);
     expect(VERSIONADA).not.toContain("api.github.com");
+    expect(VERSIONADA).not.toContain("r2.cloudflarestorage.com");
   });
 
   test("a configuração oficial continua apontando só para a produção", () => {
@@ -79,6 +74,46 @@ describe("porta", () => {
     expect(fontes).not.toContain("http://127.0.0.1:3076");
     expect(fontes.filter((f) => f.startsWith("http://127.0.0.1:"))).toHaveLength(1);
     expect(c.identifier).toBe("com.mariela.backoffice.homologacao");
+  });
+
+  test("Fase 7.6.2 — --r2-origem: só a origem EXATA do bucket entra no connect-src (nunca curinga)", () => {
+    const R2 = "https://mariela-midia.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com";
+    expect(h.lerArgumentos([])).toEqual({ porta: 3076, origemR2: null });
+    expect(h.lerArgumentos([`--r2-origem=${R2}`])).toEqual({ porta: 3076, origemR2: R2 });
+    expect(h.lerArgumentos(["--porta", "3080", "--r2-origem", R2])).toEqual({
+      porta: 3080,
+      origemR2: R2,
+    });
+    const fontes: string[] = h
+      .configuracaoComPorta(VERSIONADA, 3076, R2)
+      .app.security.csp["connect-src"].split(" ");
+    expect(fontes).toEqual(["'self'", "ipc:", "http://ipc.localhost", "http://127.0.0.1:3076", R2]);
+    expect(h.configuracaoComPorta(VERSIONADA, 3076).app.security.csp["connect-src"]).not.toContain(
+      "r2.",
+    );
+    for (const invalida of [
+      "https://*.r2.cloudflarestorage.com",
+      "https://*.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+      "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+      `${R2}/`,
+      `${R2}/bucket`,
+      `${R2}:443`,
+      R2.replace("https", "http"),
+      R2.replace("mariela-midia", "Mariela"),
+      R2.replace("0123456789abcdef0123456789abcdef", "0123456789abcdef"),
+      "https://mariela-backend.onrender.com",
+    ]) {
+      expect(() => h.lerArgumentos([`--r2-origem=${invalida}`])).toThrow();
+    }
+    expect(() => h.lerArgumentos([`--r2-origem=${R2}`, `--r2-origem=${R2}`])).toThrow();
+    expect(() => h.lerArgumentos(["--r2-origem"])).toThrow();
+    expect(() => h.lerArgumentos(["--release"])).toThrow();
+  });
+
+  test("configuração versionada com R2 embutido é recusada (a origem só entra pelo argumento)", () => {
+    const c = JSON.parse(VERSIONADA);
+    c.app.security.csp["connect-src"] += " https://*.r2.cloudflarestorage.com";
+    expect(() => h.configuracaoComPorta(JSON.stringify(c), 3076)).toThrow();
   });
 
   test("configuração sem a origem versionada é recusada", () => {

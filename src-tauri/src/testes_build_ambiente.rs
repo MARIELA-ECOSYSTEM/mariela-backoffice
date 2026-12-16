@@ -2,8 +2,8 @@
 //! Complementam os testes negativos de compilação (o `build.rs` executado de verdade pelo cargo/CLI).
 
 use crate::build_ambiente::{
-    arquivos_automaticos_presentes, configuracao_efetiva, mesclar, porta_do_backend_local,
-    verificar, verificar_variantes,
+    arquivos_automaticos_presentes, configuracao_efetiva, mesclar, origem_exata_do_r2,
+    porta_do_backend_local, verificar, verificar_variantes,
 };
 use crate::identidades::{HOMOLOGACAO, ISOLADO, OFICIAL};
 use serde_json::{json, Value};
@@ -246,6 +246,19 @@ fn homologacao_recusa_a_api_de_producao_e_qualquer_destino_externo_no_connect_sr
         "*",
         "https:",
         "http:",
+        // Fase 7.6.2 — R2 só pela origem EXATA do bucket: curingas e formas malformadas são recusados.
+        "https://*.r2.cloudflarestorage.com",
+        "https://r2.cloudflarestorage.com",
+        "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+        "https://*.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+        "https://mariela-midia.0123456789ABCDEF0123456789ABCDEF.r2.cloudflarestorage.com",
+        "https://mariela-midia.0123456789abcdef.r2.cloudflarestorage.com",
+        "https://Mariela.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+        "https://-midia.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+        "https://mariela-midia.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/",
+        "https://mariela-midia.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com:443",
+        "http://mariela-midia.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+        "https://a.b.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
     ] {
         let mut efetiva = homologacao();
         let atual = efetiva["app"]["security"]["csp"]["connect-src"]
@@ -256,6 +269,28 @@ fn homologacao_recusa_a_api_de_producao_e_qualquer_destino_externo_no_connect_sr
         let erro = verificar_variantes(false, true, false, &efetiva).unwrap_err();
         assert!(erro.contains("não permitido"), "{extra}: {erro}");
     }
+}
+
+#[test]
+fn homologacao_aceita_no_maximo_uma_origem_exata_de_bucket_do_r2() {
+    const R2: &str =
+        "https://mariela-midia.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com";
+    assert!(origem_exata_do_r2(R2));
+    let mut com_r2 = homologacao();
+    let atual = com_r2["app"]["security"]["csp"]["connect-src"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    com_r2["app"]["security"]["csp"]["connect-src"] = json!(format!("{atual} {R2}"));
+    assert_eq!(verificar_variantes(false, true, false, &com_r2), Ok(()));
+
+    let mut dois = homologacao();
+    dois["app"]["security"]["csp"]["connect-src"] = json!(format!(
+        "{atual} {R2} https://outro-bucket.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com"
+    ));
+    assert!(verificar_variantes(false, true, false, &dois)
+        .unwrap_err()
+        .contains("no máximo UMA origem"));
 }
 
 #[test]
