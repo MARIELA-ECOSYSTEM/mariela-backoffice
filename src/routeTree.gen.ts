@@ -27,6 +27,7 @@ import { Route as BackofficeColecoesIndexRouteImport } from './routes/_backoffic
 import { Route as BackofficeColecoesIdRouteImport } from './routes/_backoffice/colecoes/$id'
 import { Route as BackofficeEstoqueIndexRouteImport } from './routes/_backoffice/estoque/index'
 import { Route as BackofficeEstoqueProdutoIdRouteImport } from './routes/_backoffice/estoque/$produtoId'
+import { Route as BackofficeEstoqueMovimentacoesRouteImport } from './routes/_backoffice/estoque/movimentacoes'
 import { Route as BackofficeProdutosIndexRouteImport } from './routes/_backoffice/produtos/index'
 import { Route as BackofficeProdutosNovoRouteImport } from './routes/_backoffice/produtos/novo'
 import { Route as BackofficeVendasIndexRouteImport } from './routes/_backoffice/vendas.index'
@@ -126,6 +127,12 @@ const BackofficeEstoqueProdutoIdRoute =
     path: '/estoque/$produtoId',
     getParentRoute: () => BackofficeRoute,
   } as any)
+const BackofficeEstoqueMovimentacoesRoute =
+  BackofficeEstoqueMovimentacoesRouteImport.update({
+    id: '/estoque/movimentacoes',
+    path: '/estoque/movimentacoes',
+    getParentRoute: () => BackofficeRoute,
+  } as any)
 const BackofficeProdutosIndexRoute = BackofficeProdutosIndexRouteImport.update({
   id: '/produtos/',
   path: '/produtos/',
@@ -179,6 +186,7 @@ export interface FileRoutesByFullPath {
   '/campanhas/$id': typeof BackofficeCampanhasIdRoute
   '/colecoes/$id': typeof BackofficeColecoesIdRoute
   '/estoque/$produtoId': typeof BackofficeEstoqueProdutoIdRoute
+  '/estoque/movimentacoes': typeof BackofficeEstoqueMovimentacoesRoute
   '/produtos/novo': typeof BackofficeProdutosNovoRoute
   '/vendas/$id': typeof BackofficeVendasIdRoute
   '/caixa/': typeof BackofficeCaixaIndexRoute
@@ -205,6 +213,7 @@ export interface FileRoutesByTo {
   '/campanhas/$id': typeof BackofficeCampanhasIdRoute
   '/colecoes/$id': typeof BackofficeColecoesIdRoute
   '/estoque/$produtoId': typeof BackofficeEstoqueProdutoIdRoute
+  '/estoque/movimentacoes': typeof BackofficeEstoqueMovimentacoesRoute
   '/produtos/novo': typeof BackofficeProdutosNovoRoute
   '/vendas/$id': typeof BackofficeVendasIdRoute
   '/caixa': typeof BackofficeCaixaIndexRoute
@@ -233,6 +242,7 @@ export interface FileRoutesById {
   '/_backoffice/campanhas/$id': typeof BackofficeCampanhasIdRoute
   '/_backoffice/colecoes/$id': typeof BackofficeColecoesIdRoute
   '/_backoffice/estoque/$produtoId': typeof BackofficeEstoqueProdutoIdRoute
+  '/_backoffice/estoque/movimentacoes': typeof BackofficeEstoqueMovimentacoesRoute
   '/_backoffice/produtos/novo': typeof BackofficeProdutosNovoRoute
   '/_backoffice/vendas/$id': typeof BackofficeVendasIdRoute
   '/_backoffice/caixa/': typeof BackofficeCaixaIndexRoute
@@ -261,6 +271,7 @@ export interface FileRouteTypes {
     | '/campanhas/$id'
     | '/colecoes/$id'
     | '/estoque/$produtoId'
+    | '/estoque/movimentacoes'
     | '/produtos/novo'
     | '/vendas/$id'
     | '/caixa/'
@@ -287,6 +298,7 @@ export interface FileRouteTypes {
     | '/campanhas/$id'
     | '/colecoes/$id'
     | '/estoque/$produtoId'
+    | '/estoque/movimentacoes'
     | '/produtos/novo'
     | '/vendas/$id'
     | '/caixa'
@@ -314,6 +326,7 @@ export interface FileRouteTypes {
     | '/_backoffice/campanhas/$id'
     | '/_backoffice/colecoes/$id'
     | '/_backoffice/estoque/$produtoId'
+    | '/_backoffice/estoque/movimentacoes'
     | '/_backoffice/produtos/novo'
     | '/_backoffice/vendas/$id'
     | '/_backoffice/caixa/'
@@ -461,6 +474,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BackofficeEstoqueProdutoIdRouteImport
       parentRoute: typeof BackofficeRoute
     }
+    '/_backoffice/estoque/movimentacoes': {
+      id: '/_backoffice/estoque/movimentacoes'
+      path: '/estoque/movimentacoes'
+      fullPath: '/estoque/movimentacoes'
+      preLoaderRoute: typeof BackofficeEstoqueMovimentacoesRouteImport
+      parentRoute: typeof BackofficeRoute
+    }
     '/_backoffice/produtos/': {
       id: '/_backoffice/produtos/'
       path: '/produtos'
@@ -525,6 +545,7 @@ interface BackofficeRouteChildren {
   BackofficeCampanhasIdRoute: typeof BackofficeCampanhasIdRoute
   BackofficeColecoesIdRoute: typeof BackofficeColecoesIdRoute
   BackofficeEstoqueProdutoIdRoute: typeof BackofficeEstoqueProdutoIdRoute
+  BackofficeEstoqueMovimentacoesRoute: typeof BackofficeEstoqueMovimentacoesRoute
   BackofficeProdutosNovoRoute: typeof BackofficeProdutosNovoRoute
   BackofficeVendasIdRoute: typeof BackofficeVendasIdRoute
   BackofficeCaixaIndexRoute: typeof BackofficeCaixaIndexRoute
@@ -550,6 +571,7 @@ const BackofficeRouteChildren: BackofficeRouteChildren = {
   BackofficeCampanhasIdRoute: BackofficeCampanhasIdRoute,
   BackofficeColecoesIdRoute: BackofficeColecoesIdRoute,
   BackofficeEstoqueProdutoIdRoute: BackofficeEstoqueProdutoIdRoute,
+  BackofficeEstoqueMovimentacoesRoute: BackofficeEstoqueMovimentacoesRoute,
   BackofficeProdutosNovoRoute: BackofficeProdutosNovoRoute,
   BackofficeVendasIdRoute: BackofficeVendasIdRoute,
   BackofficeCaixaIndexRoute: BackofficeCaixaIndexRoute,

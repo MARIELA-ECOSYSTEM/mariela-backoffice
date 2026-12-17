@@ -46,3 +46,45 @@ export interface ResumoEstoqueProduto {
   totalVariantes: number;
   estoqueZeradoEm?: string | null;
 }
+
+// ─── Fase 8.3 (F-05) — histórico de movimentações (`GET /estoque/movimentacoes`, Backend Fase 8.1) ───────────────
+
+export type TipoMovimentacaoEstoque = "entrada" | "saida";
+export type OrigemMovimentacaoEstoque = "manual" | "venda" | "cancelamento" | "cadastro";
+
+/** Uma linha do ledger como a API devolve (somente leitura; só campos gravados — nada reconstruído). */
+export interface MovimentacaoEstoque {
+  id: string;
+  produtoId: string;
+  varianteId: string;
+  tamanhoId: string;
+  tipo: TipoMovimentacaoEstoque;
+  quantidade: number;
+  saldoResultante: number;
+  motivo: string | null;
+  usuarioId: string | null;
+  /** A API sempre informa (registros anteriores à F04 vêm como `manual`); ausente só em resposta fora do contrato. */
+  origem?: OrigemMovimentacaoEstoque | null;
+  vendaId: string | null;
+  /** ISO 8601 (UTC). */
+  criadoEm: string;
+}
+
+/** Filtros da consulta (todos opcionais, combinados com E). `de`/`ate`: AAAA-MM-DD, dias de Brasília, inclusivos. */
+export interface FiltrosMovimentacoes {
+  produtoId?: string | undefined;
+  varianteId?: string | undefined;
+  tamanhoId?: string | undefined;
+  tipo?: TipoMovimentacaoEstoque | undefined;
+  de?: string | undefined;
+  ate?: string | undefined;
+  page: number;
+  limit: number;
+}
+
+export interface PaginaMovimentacoes {
+  movimentacoes: MovimentacaoEstoque[];
+  total: number;
+  page: number;
+  totalPages: number;
+}

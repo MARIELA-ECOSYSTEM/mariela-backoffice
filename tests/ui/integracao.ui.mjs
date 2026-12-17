@@ -1,0 +1,1468 @@
+/**
+ * Fase 8.3 — testes de INTERFACE da integração funcional do Backoffice, no app real (React, roteador, React Query,
+ * cliente HTTP) rodando no Vite local e dirigido pelo Chrome do sistema via Playwright (mesma infraestrutura de
+ * `operacoes.ui.mjs`).
+ *
+ * Executar:  node --test --test-concurrency=1 tests/ui/integracao.ui.mjs
+ *
+ * Cobre:
+ *   - F-08  edição de adquirente, fornecedor, vendedor(a), campanha e coleção: 400 da API mantém o diálogo aberto com
+ *           o que foi digitado; corrigir e salvar fecha o diálogo e atualiza o registro.
+ *   - DT-02 cadastro de produto com `idempotencyKey`: criação normal; timeout depois de gravar + "Tentar novamente"
+ *           com a MESMA chave (um produto); duplo clique e envios simultâneos (uma requisição); 409
+ *           IDEMPOTENCY_KEY_CONFLICT com mensagem clara; novo cadastro independente com chave nova; a chave nunca
+ *           aparece na tela. DT-01: exclusão de produto com estoque mostra o 409 PRODUCT_HAS_STOCK da API.
+ *   - F-05  histórico de movimentações de estoque: acesso, vazio, paginação, filtros combinados (query enviada),
+ *           erro HTTP, 400 de parâmetro inválido e registro antigo sem `origem`.
+ *   - F-09  filtro e busca das vendas por TODAS as formas (sem duplicar resultados).
+ *   - F-10  cabeçalho do detalhe com todas as formas e valores individuais (inclui FIADO e recebimento posterior).
+ *   - F-12  card da venda derivado de `pagamentos`/`parcelas` (as respostas não trazem `totalParcelas`).
+ *   - F-11  caixa sem a linha/métrica "Recebimentos" (constante 0 no backend).
+ *
+ * Isolamento — NENHUMA chamada real: o Vite sobe com `VITE_USE_MOCK_API=false` e `VITE_API_URL` num caminho FICTÍCIO
+ * da mesma origem, atendido por um backend FALSO em memória (dados fictícios). Toda requisição para fora de
+ * `localhost:<porta>` é ABORTADA e registrada.
+ *
+ * Nome sem `.test.` de propósito: `bun test tests/unit` não deve tentar rodar este arquivo.
+ */
+import { after, before, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { chromium } from "playwright";
+
+const PORTA = Number(process.env.UI_PORT ?? 5325);
+const BASE = `http://localhost:${PORTA}`;
+const PREFIXO_API_FICTICIA = "/__api_ficticia__";
+const API = `${BASE}${PREFIXO_API_FICTICIA}/api/v1`;
+
+const AGORA = "2026-11-20T14:00:00.000Z";
+const MSG_PENDENTE = "O servidor não confirmou a operação anterior";
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const ADQ_A = "adquirente-ficticia-a";
+const ADQ_B = "adquirente-ficticia-b";
+const PRODUTO_COM_ESTOQUE = "produto-ficticio-estoque";
+const VARIANTE_AZUL = "variante-ficticia-azul";
+const VARIANTE_ROSA = "variante-ficticia-rosa";
+const TAM_M = "tamanho-ficticio-m";
+const TAM_G = "tamanho-ficticio-g";
+const TAM_P_ROSA = "tamanho-ficticio-p-rosa";
+const CAIXA = "caixa-ficticio-1";
+
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function esperarAte(condicao, descricao, timeout = 10_000) {
+  const inicio = Date.now();
+  while (Date.now() - inicio < timeout) {
+    if (await condicao()) return;
+    await dormir(100);
+  }
+  throw new Error(`Tempo esgotado esperando: ${descricao}`);
+}
+
+// ─── Dados fictícios ───────────────────────────────────────────────────────────────────────────────────────────────
+
+function adquirente(id, nome) {
+  return {
+    id,
+    nome,
+    ativo: true,
+    observacao: null,
+    excluidoEm: null,
+    criadoEm: AGORA,
+    atualizadoEm: AGORA,
+    tabelaTarifas: [{ id: `${id}-t1`, modalidade: "credito", parcelas: 1, percentual: 3 }],
+  };
+}
+
+function fornecedor() {
+  return {
+    id: "fornecedor-ficticio-1",
+    codigo: "FOR-9001",
+    nome: "Fornecedor Fictício",
+    foto: null,
+    contato: "Contato Fictício",
+    telefone: "83900000021",
+    email: "fornecedor@ficticio.test",
+    cnpj: "",
+    instagram: "",
+    observacao: "",
+    endereco: null,
+    criadoEm: AGORA,
+    atualizadoEm: AGORA,
+    produtosVinculados: 0,
+    valorEmCusto: 0,
+    ultimaEntrada: null,
+  };
+}
+
+function vendedor() {
+  return {
+    id: "vendedor-ficticio-1",
+    codigo: "VEN-9001",
+    nome: "Vendedora Fictícia",
+    foto: null,
+    telefone: "83900000031",
+    dataNascimento: null,
+    observacao: "",
+    ativo: true,
+    criadoEm: AGORA,
+    atualizadoEm: AGORA,
+    vendas: 0,
+    totalVendido: 0,
+    ultimaVenda: null,
+  };
+}
+
+function periodo(id, codigo, nome) {
+  return {
+    id,
+    codigo,
+    nome,
+    descricao: "",
+    inicio: "2026-01-01",
+    fim: "2026-12-31",
+    ativo: true,
+    destaque: false,
+    banner: false,
+    fotoDestaque: null,
+    fotoBanner: null,
+    criadoEm: AGORA,
+    atualizadoEm: AGORA,
+    produtosVinculados: 0,
+  };
+}
+
+function produtoComEstoque() {
+  return {
+    id: PRODUTO_COM_ESTOQUE,
+    codProduto: "PRD-9001",
+    nome: "Vestido Fictício",
+    descricao: "",
+    categoria: "Vestidos",
+    colecaoId: null,
+    campanhaId: null,
+    fornecedorId: null,
+    precoCusto: 50,
+    margemLucro: 160,
+    precoVenda: 130,
+    ehNovidade: false,
+    ehPromocao: false,
+    precoPromocional: null,
+    quantidadeTotal: 3,
+    estoqueZeradoEm: null,
+    variantes: [
+      {
+        id: VARIANTE_AZUL,
+        codVariante: "PRD-9001-AZUL",
+        cor: "Azul",
+        quantidadeVariante: 3,
+        foto: null,
+        video: null,
+        tamanhos: [{ id: TAM_M, tamanho: "M", quantidade: 3 }],
+      },
+    ],
+    midias: [],
+    criadoEm: AGORA,
+    atualizadoEm: AGORA,
+  };
+}
+
+/** Produto como o backend devolveria após o POST (sem estoque: o cadastro inicial não cria variantes). */
+function produtoCriado(id, numero, corpo) {
+  const { idempotencyKey: _chave, ...dados } = corpo;
+  return {
+    id,
+    codProduto: `PRD-${String(9100 + numero)}`,
+    descricao: "",
+    colecaoId: null,
+    campanhaId: null,
+    fornecedorId: null,
+    margemLucro: 0,
+    ehPromocao: false,
+    precoPromocional: null,
+    quantidadeTotal: 0,
+    estoqueZeradoEm: null,
+    variantes: [],
+    midias: [],
+    criadoEm: AGORA,
+    atualizadoEm: AGORA,
+    ...dados,
+  };
+}
+
+/** Resumo de estoque (`GET /estoque`): dá nome aos ids do ledger. */
+function resumoEstoque() {
+  return [
+    {
+      produtoId: PRODUTO_COM_ESTOQUE,
+      codProduto: "PRD-9001",
+      nome: "Vestido Fictício",
+      categoria: "Vestidos",
+      foto: null,
+      fotos: [],
+      quantidadeTotal: 5,
+      totalVariantes: 2,
+      cores: [
+        {
+          varianteId: VARIANTE_AZUL,
+          cor: "Azul",
+          quantidade: 3,
+          tamanhos: [
+            { id: TAM_M, tamanho: "M", quantidade: 2 },
+            { id: TAM_G, tamanho: "G", quantidade: 1 },
+          ],
+        },
+        {
+          varianteId: VARIANTE_ROSA,
+          cor: "Rosa",
+          quantidade: 2,
+          tamanhos: [{ id: TAM_P_ROSA, tamanho: "P", quantidade: 2 }],
+        },
+      ],
+    },
+  ];
+}
+
+/**
+ * Ledger fictício: 25 movimentações em dias distintos de novembro (a mais nova primeiro na resposta). A nº 3 é um
+ * registro antigo SEM `origem` (anterior ao campo); a nº 24 é uma saída de venda com `vendaId`.
+ */
+function ledgerInicial() {
+  const combinacoes = [
+    [VARIANTE_AZUL, TAM_M],
+    [VARIANTE_AZUL, TAM_G],
+    [VARIANTE_ROSA, TAM_P_ROSA],
+  ];
+  return Array.from({ length: 25 }, (_, i) => {
+    const [varianteId, tamanhoId] = combinacoes[i % 3];
+    const saida = i % 2 === 1;
+    const registro = {
+      id: `mov-${String(i + 1).padStart(2, "0")}`,
+      produtoId: PRODUTO_COM_ESTOQUE,
+      varianteId,
+      tamanhoId,
+      tipo: saida ? "saida" : "entrada",
+      quantidade: 1 + (i % 3),
+      saldoResultante: 10 + i,
+      motivo: saida ? `Motivo fictício ${i + 1}` : null,
+      usuarioId: "usr",
+      origem: saida ? "manual" : "cadastro",
+      vendaId: null,
+      criadoEm: `2026-11-${String(i + 1).padStart(2, "0")}T15:00:00.000Z`,
+    };
+    if (i === 2) delete registro.origem;
+    if (i === 23) Object.assign(registro, { origem: "venda", vendaId: "venda-ficticia-v1" });
+    return registro;
+  });
+}
+
+const PARAMETROS_MOVIMENTACOES = new Set([
+  "produtoId",
+  "varianteId",
+  "tamanhoId",
+  "tipo",
+  "de",
+  "ate",
+  "page",
+  "limit",
+]);
+
+/** `de`/`ate` como dias civis de Brasília (UTC−3), inclusivos — como o backend. */
+const diaCivil = (iso) =>
+  new Date(new Date(iso).getTime() - 3 * 3600_000).toISOString().slice(0, 10);
+
+function pagamento(id, forma, valor, extra = {}) {
+  return { id, forma, valor, dataPagamento: AGORA, parcelas: 1, adquirenteId: null, ...extra };
+}
+
+function parcela(numero, total, valor, recebido, formaRecebida = null) {
+  const saldo = Math.round((valor - recebido) * 100) / 100;
+  return {
+    id: `parcela-${numero}`,
+    numero,
+    total,
+    valor,
+    vencimento: "2026-12-20",
+    pagoEm: saldo === 0 ? AGORA : null,
+    formaPagamento: saldo === 0 ? formaRecebida : null,
+    valorRecebido: recebido,
+    saldo,
+    situacao: saldo === 0 ? "quitada" : recebido > 0 ? "parcial" : "aberta",
+    recebimentos: [],
+  };
+}
+
+/** Venda completa (detalhe), no formato de `GET /vendas` e `GET /vendas/:id` — SEM `totalParcelas`/`parcelasPagas`. */
+function venda(n, { pagamentos, parcelas = [], valorFinal }) {
+  const valorPago = Math.round(pagamentos.reduce((t, p) => t + p.valor, 0) * 100) / 100;
+  const valorPendente = Math.round(parcelas.reduce((t, p) => t + p.saldo, 0) * 100) / 100;
+  return {
+    id: `venda-ficticia-v${n}`,
+    codigo: `VEN-910${n}`,
+    numero: `910${n}`,
+    dataVenda: AGORA,
+    clienteId: null,
+    clienteNome: `Cliente Fictícia ${n}`,
+    vendedorId: null,
+    vendedorNome: "Vendedora Fictícia",
+    caixaId: null,
+    caixaCodigo: "CX-9001",
+    totalItens: 1,
+    valorBruto: valorFinal,
+    descontoPromocional: 0,
+    descontoVenda: 0,
+    descontoTotal: 0,
+    valorFinal,
+    valorPago,
+    valorPendente,
+    valorDevolvido: 0,
+    temPromocao: false,
+    temDesconto: false,
+    formaPagamento: pagamentos[0]?.forma ?? "FIADO",
+    status: valorPendente > 0 ? "em_pagamento" : "concluida",
+    observacao: "",
+    itens: [
+      {
+        id: `item-${n}`,
+        produtoId: PRODUTO_COM_ESTOQUE,
+        codProduto: "PRD-9001",
+        nome: "Vestido Fictício",
+        categoria: "Vestidos",
+        varianteId: null,
+        codVariante: null,
+        cor: null,
+        tamanho: "M",
+        foto: null,
+        quantidade: 1,
+        precoOriginal: valorFinal,
+        precoPraticado: valorFinal,
+        emPromocao: false,
+        descontoItem: 0,
+        subtotal: valorFinal,
+        quantidadeDevolvida: 0,
+      },
+    ],
+    pagamentos,
+    parcelas,
+    historico: [{ dataHora: AGORA, tipo: "criacao", descricao: "Venda fictícia", autor: "Teste" }],
+    cancelamentos: [],
+    restauracaoEstoque: {
+      status: "nao_aplicavel",
+      totalItens: 0,
+      concluidos: 0,
+      pendentes: 0,
+      emFalhaRecuperavel: 0,
+      requerIntervencao: 0,
+      indeterminados: 0,
+    },
+  };
+}
+
+/**
+ * Vendas por combinação de formas:
+ *   v1 PIX · v2 Dinheiro+PIX · v3 Dinheiro+crédito 3x (adquirente A) · v4 PIX+FIADO (2 parcelas, a 1ª quitada depois
+ *   em Dinheiro) · v5 débito (adquirente B) · v6 só FIADO (3 parcelas) · v7 crédito à vista (adquirente B).
+ */
+function vendasIniciais() {
+  return [
+    venda(1, { valorFinal: 100, pagamentos: [pagamento("p1", "PIX", 100)] }),
+    venda(2, {
+      valorFinal: 150,
+      pagamentos: [pagamento("p2a", "DINHEIRO", 50), pagamento("p2b", "PIX", 100)],
+    }),
+    venda(3, {
+      valorFinal: 300,
+      pagamentos: [
+        pagamento("p3a", "DINHEIRO", 60),
+        pagamento("p3b", "CARTAO_DE_CREDITO", 240, { parcelas: 3, adquirenteId: ADQ_A }),
+      ],
+    }),
+    venda(4, {
+      valorFinal: 100,
+      pagamentos: [pagamento("p4a", "PIX", 50), pagamento("p4b", "DINHEIRO", 25)],
+      parcelas: [parcela(1, 2, 25, 25, "DINHEIRO"), parcela(2, 2, 25, 0)],
+    }),
+    venda(5, {
+      valorFinal: 80,
+      pagamentos: [pagamento("p5", "CARTAO_DE_DEBITO", 80, { adquirenteId: ADQ_B })],
+    }),
+    venda(6, {
+      valorFinal: 90,
+      pagamentos: [],
+      parcelas: [parcela(1, 3, 30, 0), parcela(2, 3, 30, 0), parcela(3, 3, 30, 0)],
+    }),
+    venda(7, {
+      valorFinal: 120,
+      pagamentos: [pagamento("p7", "CARTAO_DE_CREDITO", 120, { adquirenteId: ADQ_B })],
+    }),
+  ];
+}
+
+function caixaComResumo() {
+  return {
+    id: CAIXA,
+    codigo: "CX-9001",
+    status: "aberto",
+    abertura: {
+      dataHora: AGORA,
+      responsavelId: null,
+      responsavelNome: "Admin Fictício",
+      valorInicial: 100,
+      observacao: "",
+    },
+    fechamento: null,
+    movimentacoes: [
+      {
+        id: "mov-caixa-1",
+        dataHora: AGORA,
+        tipo: "venda",
+        origem: "venda",
+        descricao: "Recebimento da parcela 1/2 · Cliente Fictícia 4",
+        referencia: null,
+        vendaId: "venda-ficticia-v4",
+        vendaCodigo: "VEN-9104",
+        formaPagamento: "DINHEIRO",
+        valor: 25,
+        sentido: "entrada",
+        observacao: "",
+        motivo: null,
+      },
+    ],
+    vendas: [],
+    recebimentos: [],
+    resumo: {
+      valorAbertura: 100,
+      totalVendas: 25,
+      recebimentos: 0,
+      entradasManuais: 0,
+      totalEntradas: 25,
+      saidasManuais: 0,
+      devolucoes: 12.34,
+      totalSaidas: 12.34,
+      saldoEsperado: 112.66,
+      quantidadeVendas: 1,
+      quantidadeMovimentacoes: 1,
+      dinheiroEsperado: 112.66,
+      porFormaPagamento: [
+        {
+          forma: "DINHEIRO",
+          rotulo: "Dinheiro",
+          dinheiroFisico: true,
+          entradas: 25,
+          saidas: 12.34,
+          saldo: 12.66,
+        },
+      ],
+    },
+  };
+}
+
+// ─── Backend FALSO (em memória) ────────────────────────────────────────────────────────────────────────────────────
+
+function criarBackend() {
+  const adquirentes = [
+    adquirente(ADQ_A, "Adquirente Fictícia A"),
+    adquirente(ADQ_B, "Adquirente Fictícia B"),
+  ];
+  const fornecedores = [fornecedor()];
+  const vendedores = [vendedor()];
+  const campanhas = [periodo("campanha-ficticia-1", "CAM-9001", "Campanha Fictícia")];
+  const colecoes = [periodo("colecao-ficticia-1", "COL-9001", "Coleção Fictícia")];
+  const produtos = [produtoComEstoque()];
+  const vendas = vendasIniciais();
+  let ledger = ledgerInicial();
+
+  /** Toda escrita recebida: { metodo, caminho, corpo }. */
+  const escritas = [];
+  /** Toda consulta de movimentações: URLSearchParams como objeto. */
+  const consultasMovimentacoes = [];
+  /** idempotencyKey → { assinatura, produtoId } — dedupe do cadastro de produto, como o backend (Fase 8.1). */
+  const criacoes = new Map();
+  /**
+   * Comportamento das próximas ESCRITAS (FIFO; vazio ⇒ normal):
+   *   { tipo: "erro-400", field, message } | "gravar-e-travar" (o cliente desiste aos 15 s) | { tipo: "lento", ms }
+   */
+  const comportamentos = [];
+  /** Resposta forçada para a próxima consulta de movimentações: { status, corpo } | "vazio". */
+  const respostaMovimentacoes = { proxima: null };
+  const naoPrevistas = [];
+
+  const json = (route, status, corpo) =>
+    route.fulfill({ status, contentType: "application/json", body: JSON.stringify(corpo) });
+
+  const paginado = (data) => ({
+    data,
+    meta: { total: data.length, page: 1, limit: 100, totalPages: 1 },
+  });
+
+  function recusa400(route, field, message) {
+    return json(route, 400, {
+      statusCode: 400,
+      code: "VALIDATION_ERROR",
+      message: "Dados inválidos.",
+      errors: [{ field, message }],
+    });
+  }
+
+  /** PUT/PATCH de cadastro: aplica o comportamento da fila ou grava os campos do corpo. */
+  function atualizarCadastro(route, lista, id, corpo) {
+    const c = comportamentos.shift();
+    if (c?.tipo === "erro-400") return recusa400(route, c.field, c.message);
+    const alvo = lista.find((item) => item.id === id);
+    if (!alvo)
+      return json(route, 404, { statusCode: 404, code: "NOT_FOUND", message: "Não encontrado." });
+    const { senha: _senha, ...dados } = corpo;
+    Object.assign(alvo, dados, { atualizadoEm: AGORA });
+    return json(route, 200, { data: alvo });
+  }
+
+  async function criarProduto(route, corpo) {
+    const c = comportamentos.shift();
+    if (c?.tipo === "erro-400") return recusa400(route, c.field, c.message);
+    if (c?.tipo === "lento") await dormir(c.ms);
+    const { idempotencyKey, ...resto } = corpo;
+    const assinatura = JSON.stringify(resto);
+    const anterior = idempotencyKey ? criacoes.get(idempotencyKey) : undefined;
+    let produto;
+    let status = 201;
+    if (anterior) {
+      produto = produtos.find((p) => p.id === anterior.produtoId);
+      if (anterior.assinatura !== assinatura || !produto) {
+        return json(route, 409, {
+          statusCode: 409,
+          code: "IDEMPOTENCY_KEY_CONFLICT",
+          message: "Esta chave de idempotência já foi usada em outro cadastro.",
+        });
+      }
+    } else {
+      const numero = produtos.length;
+      produto = produtoCriado(`produto-criado-${numero}`, numero, corpo);
+      produtos.push(produto);
+      if (idempotencyKey) criacoes.set(idempotencyKey, { assinatura, produtoId: produto.id });
+    }
+    if (c === "gravar-e-travar") {
+      await dormir(20_000); // o cliente desiste aos 15 s (TIMEOUT)
+      return route.abort("timedout").catch(() => {});
+    }
+    return json(route, status, { data: produto });
+  }
+
+  function movimentacoes(route, url) {
+    const params = Object.fromEntries(url.searchParams.entries());
+    consultasMovimentacoes.push(params);
+    const forcada = respostaMovimentacoes.proxima;
+    respostaMovimentacoes.proxima = null;
+    if (forcada === "vazio") ledger = [];
+    else if (forcada) return json(route, forcada.status, forcada.corpo);
+    const desconhecido = Object.keys(params).find((p) => !PARAMETROS_MOVIMENTACOES.has(p));
+    if (desconhecido)
+      return recusa400(route, desconhecido, `property ${desconhecido} should not exist`);
+    if (params.de && params.ate && params.ate < params.de) {
+      return recusa400(route, "ate", "A data final deve ser igual ou posterior à data inicial.");
+    }
+    const page = Number(params.page ?? 1);
+    const limit = Number(params.limit ?? 20);
+    const filtrados = ledger
+      .filter(
+        (m) =>
+          (!params.produtoId || m.produtoId === params.produtoId) &&
+          (!params.varianteId || m.varianteId === params.varianteId) &&
+          (!params.tamanhoId || m.tamanhoId === params.tamanhoId) &&
+          (!params.tipo || m.tipo === params.tipo) &&
+          (!params.de || diaCivil(m.criadoEm) >= params.de) &&
+          (!params.ate || diaCivil(m.criadoEm) <= params.ate),
+      )
+      .sort((a, b) => b.criadoEm.localeCompare(a.criadoEm));
+    return json(route, 200, {
+      data: filtrados.slice((page - 1) * limit, page * limit),
+      meta: {
+        total: filtrados.length,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(filtrados.length / limit)),
+      },
+    });
+  }
+
+  async function atender(route) {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (url.pathname === `${PREFIXO_API_FICTICIA}/preparar`) {
+      return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html>ok" });
+    }
+    const caminho = url.pathname.slice(`${PREFIXO_API_FICTICIA}/api/v1`.length);
+    const metodo = req.method();
+    const corpo = req.postData() ? JSON.parse(req.postData()) : {};
+    if (metodo !== "GET") escritas.push({ metodo, caminho, corpo });
+    const id = caminho.split("/")[2];
+
+    if (metodo === "GET" && caminho === "/auth/me") {
+      return json(route, 200, {
+        data: {
+          id: "usr",
+          codigo: "USR-9999",
+          nome: "Admin Fictício",
+          email: "a@ficticio.test",
+          tipo: "ADMIN",
+          ativo: true,
+        },
+      });
+    }
+    if (metodo === "GET" && caminho === "/configuracoes") {
+      return json(route, 200, {
+        data: {
+          loja: {},
+          categorias: ["Vestidos", "Blusas"],
+          tamanhos: ["P", "M", "G"],
+          cores: ["Azul", "Rosa"],
+          mensagensWhatsapp: [],
+          atualizadoEm: AGORA,
+        },
+      });
+    }
+
+    // Cadastros (F-08)
+    if (metodo === "GET" && caminho === "/adquirentes")
+      return json(route, 200, paginado(adquirentes));
+    if (metodo === "PATCH" && /^\/adquirentes\/[^/]+$/.test(caminho))
+      return atualizarCadastro(route, adquirentes, id, corpo);
+    if (metodo === "GET" && caminho === "/fornecedores")
+      return json(route, 200, { data: fornecedores });
+    if (metodo === "PUT" && caminho.startsWith("/fornecedores/"))
+      return atualizarCadastro(route, fornecedores, id, corpo);
+    if (metodo === "GET" && caminho === "/vendedores")
+      return json(route, 200, { data: vendedores });
+    if (metodo === "PUT" && caminho.startsWith("/vendedores/"))
+      return atualizarCadastro(route, vendedores, id, corpo);
+    if (metodo === "GET" && caminho === "/campanhas") return json(route, 200, { data: campanhas });
+    if (metodo === "PUT" && caminho.startsWith("/campanhas/"))
+      return atualizarCadastro(route, campanhas, id, corpo);
+    if (metodo === "GET" && caminho === "/colecoes") return json(route, 200, { data: colecoes });
+    if (metodo === "PUT" && caminho.startsWith("/colecoes/"))
+      return atualizarCadastro(route, colecoes, id, corpo);
+
+    // Produtos (DT-01, DT-02)
+    if (metodo === "GET" && caminho === "/produtos") return json(route, 200, paginado(produtos));
+    if (metodo === "POST" && caminho === "/produtos") return criarProduto(route, corpo);
+    if (metodo === "GET" && /^\/produtos\/[^/]+$/.test(caminho)) {
+      const produto = produtos.find((p) => p.id === id);
+      return produto
+        ? json(route, 200, { data: produto })
+        : json(route, 404, {
+            statusCode: 404,
+            code: "NOT_FOUND",
+            message: "Produto não encontrado.",
+          });
+    }
+    if (metodo === "DELETE" && /^\/produtos\/[^/]+$/.test(caminho)) {
+      const produto = produtos.find((p) => p.id === id);
+      if (produto && produto.quantidadeTotal > 0) {
+        return json(route, 409, {
+          statusCode: 409,
+          code: "PRODUCT_HAS_STOCK",
+          message: `Este produto ainda tem ${produto.quantidadeTotal} peça(s) em estoque. Zere o estoque antes de excluir.`,
+          errors: [
+            {
+              field: "produtoId",
+              message: `Este produto ainda tem ${produto.quantidadeTotal} peça(s) em estoque. Zere o estoque antes de excluir.`,
+            },
+          ],
+        });
+      }
+      produtos.splice(produtos.indexOf(produto), 1);
+      return json(route, 200, { data: { id } });
+    }
+
+    // Estoque (F-05)
+    if (metodo === "GET" && caminho === "/estoque")
+      return json(route, 200, { data: resumoEstoque() });
+    if (metodo === "GET" && caminho === "/estoque/movimentacoes") return movimentacoes(route, url);
+
+    // Vendas (F-09, F-10, F-12)
+    if (metodo === "GET" && caminho === "/vendas") return json(route, 200, { data: vendas });
+    if (metodo === "GET" && /^\/vendas\/[^/]+$/.test(caminho)) {
+      const alvo = vendas.find((v) => v.id === id);
+      return alvo
+        ? json(route, 200, { data: alvo })
+        : json(route, 404, {
+            statusCode: 404,
+            code: "NOT_FOUND",
+            message: "Venda não encontrada.",
+          });
+    }
+
+    // Caixa (F-11)
+    if (metodo === "GET" && caminho === "/caixas")
+      return json(route, 200, { data: [caixaComResumo()] });
+    if (metodo === "GET" && caminho === "/caixas/atual")
+      return json(route, 200, { data: caixaComResumo() });
+    if (metodo === "GET" && caminho === "/caixas/estatisticas") {
+      return json(route, 200, {
+        data: {
+          entradasHoje: 25,
+          saidasHoje: 12.34,
+          recebimentosHoje: 0,
+          devolucoesHoje: 12.34,
+          caixasFechados: 0,
+          diferencaAcumulada: 0,
+        },
+      });
+    }
+    if (metodo === "GET" && caminho === `/caixas/${CAIXA}`)
+      return json(route, 200, { data: caixaComResumo() });
+    if (metodo === "GET" && caminho === `/caixas/${CAIXA}/movimentacoes`)
+      return json(route, 200, { data: caixaComResumo().movimentacoes });
+
+    naoPrevistas.push(`${metodo} ${caminho}`);
+    return json(route, 200, paginado([]));
+  }
+
+  return {
+    adquirentes,
+    fornecedores,
+    vendedores,
+    campanhas,
+    colecoes,
+    produtos,
+    escritas,
+    consultasMovimentacoes,
+    comportamentos,
+    respostaMovimentacoes,
+    naoPrevistas,
+    atender,
+  };
+}
+
+// ─── Infra: Vite + navegador ───────────────────────────────────────────────────────────────────────────────────────
+
+let servidor;
+let navegador;
+let saidaServidor = "";
+
+before(async () => {
+  servidor = spawn(
+    process.execPath,
+    ["node_modules/vite/bin/vite.js", "dev", "--port", String(PORTA), "--strictPort", "--force"],
+    {
+      env: { ...process.env, VITE_USE_MOCK_API: "false", VITE_API_URL: API },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  servidor.stdout.on("data", (d) => (saidaServidor += d));
+  servidor.stderr.on("data", (d) => (saidaServidor += d));
+  await esperarAte(
+    async () => {
+      try {
+        return (await fetch(`${BASE}/login`)).status < 500;
+      } catch {
+        return false;
+      }
+    },
+    `Vite em ${BASE}\n${saidaServidor}`,
+    120_000,
+  );
+  navegador = await chromium.launch({ channel: "chrome", headless: true });
+  await aquecerServidor();
+});
+
+after(async () => {
+  await navegador?.close();
+  servidor?.kill();
+});
+
+/** Com o cache do Vite frio, a primeira carga re-otimiza dependências e recarrega: espera duas cargas estáveis. */
+async function aquecerServidor() {
+  const limite = Date.now() + 240_000;
+  let seguidas = 0;
+  while (seguidas < 2) {
+    if (Date.now() > limite) throw new Error(`O Vite não estabilizou.\n${saidaServidor}`);
+    const s = await novaSessao();
+    try {
+      for (const [rota, texto] of [
+        ["/produtos/novo", "Criar produto"],
+        ["/estoque/movimentacoes", "25 movimentação(ões) no filtro"],
+        ["/vendas", "VEN-9101"],
+        ["/adquirentes", "Adquirente Fictícia A"],
+      ]) {
+        await s.abrir(rota, texto);
+      }
+      seguidas += 1;
+    } catch {
+      seguidas = 0;
+    } finally {
+      assert.equal(s.backend.escritas.length, 0, "o aquecimento não pode enviar escritas");
+      await s.contexto.close();
+    }
+  }
+}
+
+async function novaSessao() {
+  const backend = criarBackend();
+  const contexto = await navegador.newContext({ viewport: { width: 1366, height: 900 } });
+  const externas = [];
+  await contexto.route(
+    (url) => url.host !== `localhost:${PORTA}`,
+    (route) => {
+      externas.push(route.request().url());
+      return route.abort("blockedbyclient");
+    },
+  );
+  await contexto.route(
+    (url) => url.host === `localhost:${PORTA}` && url.pathname.startsWith(PREFIXO_API_FICTICIA),
+    (route) => backend.atender(route),
+  );
+  const pagina = await contexto.newPage();
+  const errosDePagina = [];
+  pagina.on("pageerror", (e) => errosDePagina.push(String(e)));
+  await pagina.goto(`${BASE}${PREFIXO_API_FICTICIA}/preparar`);
+  await pagina.evaluate(() =>
+    localStorage.setItem("mariela.accessToken", "token-ficticio-de-teste"),
+  );
+
+  const dialogo = () => pagina.getByRole("dialog");
+  return {
+    backend,
+    contexto,
+    pagina,
+    dialogo,
+    async abrir(rota, textoEsperado) {
+      await pagina.goto(`${BASE}${rota}`);
+      await pagina.getByText(textoEsperado).first().waitFor({ timeout: 60_000 });
+    },
+    async escolher(gatilho, opcao) {
+      await gatilho.click();
+      await pagina.getByRole("option", { name: opcao, exact: typeof opcao === "string" }).click();
+    },
+    async encerrar() {
+      const apiExterna = externas.filter((u) => /\/api\/|\/auth\//.test(u));
+      await contexto.close();
+      assert.deepEqual(apiExterna, [], "requisição de API para fora do backend fictício");
+      assert.deepEqual(errosDePagina, [], "erro não tratado na página");
+    },
+  };
+}
+
+// ─── F-08: formulários de edição preservados após falha ────────────────────────────────────────────────────────────
+
+const CADASTROS = [
+  {
+    nome: "adquirente",
+    rota: "/adquirentes",
+    registro: "Adquirente Fictícia A",
+    lista: "adquirentes",
+    metodo: "PATCH",
+    titulo: "Editar adquirente",
+    sucesso: "Adquirente atualizada.",
+    async abrirEdicao(s) {
+      await s.pagina
+        .getByRole("row", { name: /Adquirente Fictícia A/ })
+        .getByRole("button", { name: "Editar adquirente" })
+        .click();
+    },
+  },
+  {
+    nome: "fornecedor",
+    rota: "/fornecedores",
+    registro: "Fornecedor Fictício",
+    lista: "fornecedores",
+    metodo: "PUT",
+    titulo: "Editar fornecedor",
+    sucesso: "Fornecedor atualizado.",
+  },
+  {
+    nome: "vendedor(a)",
+    rota: "/vendedores",
+    registro: "Vendedora Fictícia",
+    lista: "vendedores",
+    metodo: "PUT",
+    titulo: "Editar vendedor(a)",
+    sucesso: "Vendedor(a) atualizado(a).",
+  },
+  {
+    nome: "campanha",
+    rota: "/campanhas",
+    registro: "Campanha Fictícia",
+    lista: "campanhas",
+    metodo: "PUT",
+    titulo: "Editar campanha",
+    sucesso: "Campanha atualizada.",
+    campoExtra: "descricao",
+  },
+  {
+    nome: "coleção",
+    rota: "/colecoes",
+    registro: "Coleção Fictícia",
+    lista: "colecoes",
+    metodo: "PUT",
+    titulo: "Editar coleção",
+    sucesso: "Coleção atualizada.",
+    campoExtra: "descricao",
+  },
+];
+
+describe("F-08 — edição preservada depois de um 400 da API", () => {
+  for (const cadastro of CADASTROS) {
+    test(`${cadastro.nome}: 400 mantém o diálogo e o que foi digitado; corrigir e salvar atualiza o registro`, async () => {
+      const s = await novaSessao();
+      try {
+        await s.abrir(cadastro.rota, cadastro.registro);
+        if (cadastro.abrirEdicao) await cadastro.abrirEdicao(s);
+        else {
+          await s.pagina.getByRole("button", { name: `Ações de ${cadastro.registro}` }).click();
+          await s.pagina.getByRole("menuitem", { name: "Editar" }).click();
+        }
+        await s.dialogo().getByText(cadastro.titulo).waitFor();
+
+        const campoExtra = cadastro.campoExtra ?? "observacao";
+        const nomeRecusado = `${cadastro.registro} Duplicado`;
+        await s.dialogo().locator("#nome").fill(nomeRecusado);
+        await s.dialogo().locator(`#${campoExtra}`).fill("Texto digitado antes da falha");
+
+        const motivo = "Já existe um cadastro com este nome (fictício).";
+        s.backend.comportamentos.push({ tipo: "erro-400", field: "nome", message: motivo });
+        await s.dialogo().getByRole("button", { name: "Salvar" }).click();
+        await s.dialogo().getByText(motivo).waitFor();
+
+        // O diálogo continua aberto com o que foi digitado (o re-render da falha não reseta o formulário).
+        await dormir(300);
+        assert.equal(await s.dialogo().getByText(cadastro.titulo).count(), 1);
+        assert.equal(await s.dialogo().locator("#nome").inputValue(), nomeRecusado);
+        assert.equal(
+          await s.dialogo().locator(`#${campoExtra}`).inputValue(),
+          "Texto digitado antes da falha",
+        );
+        const [recusada] = s.backend.escritas;
+        assert.equal(recusada.metodo, cadastro.metodo);
+        assert.equal(recusada.corpo.nome, nomeRecusado);
+
+        // Corrige e salva: fecha o diálogo e o registro é atualizado (na API e na tela).
+        const nomeCorrigido = `${cadastro.registro} Revisado`;
+        await s.dialogo().locator("#nome").fill(nomeCorrigido);
+        await s.dialogo().getByRole("button", { name: "Salvar" }).click();
+        await s.pagina.getByText(cadastro.sucesso).waitFor();
+        await esperarAte(async () => (await s.dialogo().count()) === 0, "diálogo fechado");
+        assert.equal(s.backend.escritas.length, 2);
+        const registro = s.backend[cadastro.lista][0];
+        assert.equal(registro.nome, nomeCorrigido);
+        assert.equal(registro[campoExtra], "Texto digitado antes da falha");
+        await s.pagina.getByText(nomeCorrigido).first().waitFor();
+      } finally {
+        await s.encerrar();
+      }
+    });
+  }
+});
+
+// ─── DT-02: idempotência do cadastro de produto ────────────────────────────────────────────────────────────────────
+
+async function preencherProduto(s, nome) {
+  await s.pagina.locator("#nome").fill(nome);
+  await s.escolher(s.pagina.locator("#categoria"), "Vestidos");
+  await s.pagina.locator("#precoCusto").fill("50");
+  await s.pagina.locator("#precoVenda").fill("130");
+}
+
+const postsDeProduto = (s) =>
+  s.backend.escritas.filter((e) => e.metodo === "POST" && e.caminho === "/produtos");
+
+async function abrirNovoProduto(s) {
+  await s.abrir("/produtos/novo", "Criar produto");
+}
+
+async function esperarProdutoCriado(s) {
+  await s.pagina.getByText("Produto criado com sucesso.").first().waitFor({ timeout: 20_000 });
+  await s.pagina.waitForURL(/\/produtos\/produto-criado-\d+$/);
+}
+
+describe("DT-02 — cadastro de produto com idempotencyKey", () => {
+  test("criação normal: uma POST com chave UUID, um produto, a chave não aparece na tela", async () => {
+    const s = await novaSessao();
+    try {
+      await abrirNovoProduto(s);
+      await preencherProduto(s, "Blusa Fictícia");
+      await s.pagina.getByRole("button", { name: "Criar produto" }).click();
+      await esperarProdutoCriado(s);
+      const [post] = postsDeProduto(s);
+      assert.equal(postsDeProduto(s).length, 1);
+      assert.match(post.corpo.idempotencyKey, UUID);
+      assert.equal(post.corpo.nome, "Blusa Fictícia");
+      assert.equal(s.backend.produtos.length, 2);
+      const html = await s.pagina.content();
+      assert.equal(html.includes(post.corpo.idempotencyKey), false, "a chave não pode aparecer");
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("timeout depois de gravar: aviso pendente; “Tentar novamente” reenvia a MESMA chave e o MESMO corpo; um produto", async () => {
+    const s = await novaSessao();
+    try {
+      await abrirNovoProduto(s);
+      await preencherProduto(s, "Saia Fictícia");
+      s.backend.comportamentos.push("gravar-e-travar");
+      await s.pagina.getByRole("button", { name: "Criar produto" }).click();
+      await s.pagina.getByText(MSG_PENDENTE).waitFor({ timeout: 40_000 });
+      assert.match(
+        await s.pagina.locator("main").innerText(),
+        /Cadastro do produto “Saia Fictícia”/,
+      );
+      assert.equal(
+        await s.pagina.locator("#nome").isVisible(),
+        false,
+        "o formulário fica escondido",
+      );
+      assert.equal(s.backend.produtos.length, 2, "o backend gravou na primeira POST");
+
+      await s.pagina.getByRole("button", { name: "Tentar novamente" }).click();
+      await esperarProdutoCriado(s);
+      const [primeira, segunda] = postsDeProduto(s);
+      assert.equal(postsDeProduto(s).length, 2);
+      assert.equal(segunda.corpo.idempotencyKey, primeira.corpo.idempotencyKey);
+      assert.deepEqual(segunda.corpo, primeira.corpo);
+      assert.equal(s.backend.produtos.length, 2, "nenhum produto duplicado");
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("duplo clique: uma única POST e um único produto", async () => {
+    const s = await novaSessao();
+    try {
+      await abrirNovoProduto(s);
+      await preencherProduto(s, "Calça Fictícia");
+      s.backend.comportamentos.push({ tipo: "lento", ms: 1_500 });
+      await s.pagina.getByRole("button", { name: "Criar produto" }).dblclick();
+      await esperarProdutoCriado(s);
+      await dormir(500);
+      assert.equal(postsDeProduto(s).length, 1);
+      assert.equal(s.backend.produtos.length, 2);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("envios simultâneos (dois submits no mesmo instante): uma única POST", async () => {
+    const s = await novaSessao();
+    try {
+      await abrirNovoProduto(s);
+      await preencherProduto(s, "Short Fictício");
+      s.backend.comportamentos.push({ tipo: "lento", ms: 1_500 });
+      await s.pagina.evaluate(() => {
+        const form = document.querySelector("main form");
+        form.requestSubmit();
+        form.requestSubmit();
+        form.requestSubmit();
+      });
+      await esperarProdutoCriado(s);
+      await dormir(500);
+      assert.equal(postsDeProduto(s).length, 1);
+      assert.equal(s.backend.produtos.length, 2);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("409 IDEMPOTENCY_KEY_CONFLICT (produto criado foi excluído antes da nova tentativa): mensagem clara, sem pendência", async () => {
+    const s = await novaSessao();
+    try {
+      await abrirNovoProduto(s);
+      await preencherProduto(s, "Macacão Fictício");
+      s.backend.comportamentos.push("gravar-e-travar");
+      await s.pagina.getByRole("button", { name: "Criar produto" }).click();
+      await s.pagina.getByText(MSG_PENDENTE).waitFor({ timeout: 40_000 });
+      // Enquanto a resposta estava perdida, o produto criado foi excluído por outra pessoa.
+      s.backend.produtos.splice(1, 1);
+
+      await s.pagina.getByRole("button", { name: "Tentar novamente" }).click();
+      await s.pagina
+        .getByText(
+          "Este cadastro já tinha sido registrado com outros dados, ou o produto criado foi excluído.",
+          {
+            exact: false,
+          },
+        )
+        .first()
+        .waitFor();
+      // Erro definitivo: a operação é encerrada; o formulário volta com o que foi digitado.
+      await s.pagina.locator("#nome").waitFor();
+      assert.equal(await s.pagina.getByText(MSG_PENDENTE).count(), 0);
+      assert.equal(await s.pagina.locator("#nome").inputValue(), "Macacão Fictício");
+      const html = await s.pagina.content();
+      assert.equal(html.includes(postsDeProduto(s)[0].corpo.idempotencyKey), false);
+
+      // O próximo envio é uma operação NOVA (chave nova).
+      await s.pagina.getByRole("button", { name: "Criar produto" }).click();
+      await esperarProdutoCriado(s);
+      const posts = postsDeProduto(s);
+      assert.equal(posts.length, 3);
+      assert.notEqual(posts[2].corpo.idempotencyKey, posts[0].corpo.idempotencyKey);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("novo cadastro independente depois do sucesso usa chave NOVA (dois produtos)", async () => {
+    const s = await novaSessao();
+    try {
+      await abrirNovoProduto(s);
+      await preencherProduto(s, "Blazer Fictício");
+      await s.pagina.getByRole("button", { name: "Criar produto" }).click();
+      await esperarProdutoCriado(s);
+
+      await abrirNovoProduto(s);
+      await preencherProduto(s, "Blazer Fictício");
+      await s.pagina.getByRole("button", { name: "Criar produto" }).click();
+      await s.pagina.waitForURL(/\/produtos\/produto-criado-2$/);
+      const [primeira, segunda] = postsDeProduto(s);
+      assert.notEqual(segunda.corpo.idempotencyKey, primeira.corpo.idempotencyKey);
+      assert.equal(s.backend.produtos.length, 3);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("DT-01: excluir produto com estoque mostra o motivo do 409 PRODUCT_HAS_STOCK", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir(`/produtos/${PRODUTO_COM_ESTOQUE}`, "Vestido Fictício");
+      await s.pagina.getByRole("button", { name: "Excluir" }).first().click();
+      await s.pagina.getByRole("alertdialog").getByRole("button", { name: "Excluir" }).click();
+      await s.pagina
+        .getByText("Este produto ainda tem 3 peça(s) em estoque. Zere o estoque antes de excluir.")
+        .first()
+        .waitFor();
+      assert.equal(s.backend.produtos.length, 1, "o produto não foi excluído");
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+// ─── F-05: histórico de movimentações de estoque ───────────────────────────────────────────────────────────────────
+
+const linhasMovimentacao = (s) => s.pagina.locator("tr[data-movimentacao]");
+
+describe("F-05 — histórico de movimentações (somente leitura)", () => {
+  test("acesso pelo estoque; mais recentes primeiro; nomes resolvidos; registro antigo sem origem; paginação", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/estoque", "Histórico de movimentações");
+      await s.pagina.getByRole("link", { name: "Histórico de movimentações" }).click();
+      await s.pagina.waitForURL(/\/estoque\/movimentacoes$/);
+      await s.pagina.getByText("25 movimentação(ões) no filtro").waitFor({ timeout: 30_000 });
+
+      assert.equal(await linhasMovimentacao(s).count(), 20);
+      const ids = await linhasMovimentacao(s).evaluateAll((linhas) =>
+        linhas.map((l) => l.getAttribute("data-movimentacao")),
+      );
+      assert.equal(ids[0], "mov-25");
+      assert.equal(ids[19], "mov-06");
+      const primeira = await linhasMovimentacao(s).first().innerText();
+      assert.match(primeira, /Vestido Fictício/);
+      assert.match(primeira, /Azul · M/);
+      assert.match(primeira, /Saldo inicial \(cadastro\)/);
+      const venda = await s.pagina.locator('tr[data-movimentacao="mov-24"]').innerText();
+      assert.match(venda, /Venda · ver venda/);
+      assert.match(venda, /Motivo fictício 24/);
+
+      const [inicial] = s.backend.consultasMovimentacoes;
+      assert.deepEqual(inicial, { page: "1", limit: "20" });
+
+      await s.pagina.getByRole("button", { name: "Próxima página" }).click();
+      await s.pagina.locator('tr[data-movimentacao="mov-01"]').waitFor();
+      assert.equal(await linhasMovimentacao(s).count(), 5);
+      assert.equal(s.backend.consultasMovimentacoes.at(-1).page, "2");
+      const antiga = await s.pagina.locator('tr[data-movimentacao="mov-03"]').innerText();
+      assert.match(antiga, /Não informada/);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("resposta vazia: estado vazio, sem tabela", async () => {
+    const s = await novaSessao();
+    try {
+      s.backend.respostaMovimentacoes.proxima = "vazio";
+      await s.abrir("/estoque/movimentacoes", "Nenhuma movimentação encontrada");
+      assert.equal(await linhasMovimentacao(s).count(), 0);
+      await s.pagina.getByText("Ainda não há entradas ou saídas de estoque registradas.").waitFor();
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("filtros combinados (produto, cor, tamanho, tipo e período) vão na query e voltam à página 1", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/estoque/movimentacoes", "25 movimentação(ões) no filtro");
+      await s.pagina.getByRole("button", { name: "Próxima página" }).click();
+      await esperarAte(() => s.backend.consultasMovimentacoes.at(-1)?.page === "2", "página 2");
+
+      await s.escolher(s.pagina.getByLabel("Filtrar por produto"), /Vestido Fictício/);
+      await s.escolher(s.pagina.getByLabel("Filtrar por cor"), "Azul");
+      await s.escolher(s.pagina.getByLabel("Filtrar por tamanho"), "M");
+      await s.escolher(s.pagina.getByLabel("Filtrar por tipo"), "Entradas");
+      await s.pagina.locator("#filtro-de").fill("2026-11-01");
+      await s.pagina.locator("#filtro-ate").fill("2026-11-20");
+
+      await esperarAte(
+        () => s.backend.consultasMovimentacoes.at(-1)?.ate === "2026-11-20",
+        "consulta com o período completo",
+      );
+      assert.deepEqual(s.backend.consultasMovimentacoes.at(-1), {
+        produtoId: PRODUTO_COM_ESTOQUE,
+        varianteId: VARIANTE_AZUL,
+        tamanhoId: TAM_M,
+        tipo: "entrada",
+        de: "2026-11-01",
+        ate: "2026-11-20",
+        page: "1",
+        limit: "20",
+      });
+      // Entradas de Azul · M entre 01 e 20/11: mov-01, mov-07, mov-13, mov-19.
+      await s.pagina.getByText("4 movimentação(ões) no filtro").waitFor();
+      const ids = await linhasMovimentacao(s).evaluateAll((linhas) =>
+        linhas.map((l) => l.getAttribute("data-movimentacao")),
+      );
+      assert.deepEqual(ids, ["mov-19", "mov-13", "mov-07", "mov-01"]);
+
+      await s.pagina.getByRole("button", { name: "Limpar filtros" }).click();
+      await s.pagina.getByText("25 movimentação(ões) no filtro").waitFor();
+      assert.deepEqual(s.backend.consultasMovimentacoes.at(-1), { page: "1", limit: "20" });
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("erro HTTP: estado de erro com “Tentar novamente” que refaz a consulta", async () => {
+    const s = await novaSessao();
+    try {
+      const falha = {
+        status: 500,
+        corpo: { statusCode: 500, code: "INTERNAL", message: "Falha fictícia do servidor." },
+      };
+      s.backend.respostaMovimentacoes.proxima = falha;
+      // `retry: 1` do React Query: a segunda tentativa também falha.
+      const original = s.backend.atender;
+      let falhas = 0;
+      s.backend.atender = (route) => {
+        if (
+          new URL(route.request().url()).pathname.endsWith("/estoque/movimentacoes") &&
+          falhas < 2
+        ) {
+          falhas += 1;
+          s.backend.respostaMovimentacoes.proxima = falha;
+        }
+        return original(route);
+      };
+      await s.abrir("/estoque/movimentacoes", "Algo deu errado");
+      await s.pagina.getByText("Falha fictícia do servidor.").waitFor();
+      await s.pagina.getByRole("button", { name: "Tentar novamente" }).click();
+      await s.pagina.getByText("25 movimentação(ões) no filtro").waitFor();
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("400 de parâmetro inválido (período invertido): mostra o motivo da API", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/estoque/movimentacoes", "25 movimentação(ões) no filtro");
+      await s.pagina.locator("#filtro-de").fill("2026-11-20");
+      await s.pagina.locator("#filtro-ate").fill("2026-11-01");
+      await s.pagina
+        .getByText("A data final deve ser igual ou posterior à data inicial.")
+        .waitFor({ timeout: 20_000 });
+      assert.equal(await linhasMovimentacao(s).count(), 0);
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+// ─── F-09 / F-10 / F-12: vendas com várias formas ──────────────────────────────────────────────────────────────────
+
+/** Códigos das vendas visíveis na lista (cada um deve aparecer uma única vez). */
+async function codigosVisiveis(s) {
+  const texto = await s.pagina.locator("main").innerText();
+  return [...texto.matchAll(/VEN-910\d/g)].map((m) => m[0]);
+}
+
+async function filtrarForma(s, rotulo) {
+  await s.pagina.locator('button[role="combobox"]', { hasText: /^Forma de pagamento/ }).click();
+  await s.pagina.getByRole("option", { name: new RegExp(`^${rotulo}`) }).click();
+  await s.pagina.keyboard.press("Escape");
+}
+
+async function esperarCodigos(s, esperados) {
+  await esperarAte(
+    async () =>
+      JSON.stringify((await codigosVisiveis(s)).sort()) === JSON.stringify([...esperados].sort()),
+    `vendas ${esperados.join(", ")}`,
+  ).catch(async (erro) => {
+    throw new Error(`${erro.message}; visíveis: ${(await codigosVisiveis(s)).join(", ")}`);
+  });
+}
+
+describe("F-09 — filtro e busca por todas as formas de pagamento", () => {
+  test("forma única, várias formas, Dinheiro+PIX, Dinheiro+cartão, FIADO combinado e adquirentes diferentes — sem duplicar", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/vendas", "VEN-9101");
+      await esperarCodigos(s, [
+        "VEN-9101",
+        "VEN-9102",
+        "VEN-9103",
+        "VEN-9104",
+        "VEN-9105",
+        "VEN-9106",
+        "VEN-9107",
+      ]);
+
+      // PIX: v1 (só PIX), v2 (Dinheiro+PIX) e v4 (PIX+FIADO) — a forma não precisa ser a "principal".
+      await filtrarForma(s, "PIX");
+      await esperarCodigos(s, ["VEN-9101", "VEN-9102", "VEN-9104"]);
+
+      // PIX ou Dinheiro: v3 entra pelo Dinheiro; v4 (que tem as duas) aparece uma vez só.
+      await filtrarForma(s, "Dinheiro");
+      await esperarCodigos(s, ["VEN-9101", "VEN-9102", "VEN-9103", "VEN-9104"]);
+
+      await s.pagina.getByRole("button", { name: "Limpar filtros" }).click();
+      await filtrarForma(s, "Fiado");
+      await esperarCodigos(s, ["VEN-9104", "VEN-9106"]);
+
+      await s.pagina.getByRole("button", { name: "Limpar filtros" }).click();
+      // Crédito com adquirentes diferentes (A no v3, B no v7).
+      await filtrarForma(s, "Cartão de crédito");
+      await esperarCodigos(s, ["VEN-9103", "VEN-9107"]);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("busca por forma (qualquer linha de pagamento ou o FIADO)", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/vendas", "VEN-9101");
+      const busca = s.pagina.getByPlaceholder("Buscar por código, cliente, vendedor ou pagamento…");
+      await busca.fill("pix");
+      await esperarCodigos(s, ["VEN-9101", "VEN-9102", "VEN-9104"]);
+      await busca.fill("fiado");
+      await esperarCodigos(s, ["VEN-9104", "VEN-9106"]);
+      await busca.fill("débito");
+      await esperarCodigos(s, ["VEN-9105"]);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("F-12: o card mostra todas as formas e as parcelas do FIADO derivadas de `parcelas`", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/vendas", "VEN-9101");
+      const texto = await s.pagina.locator("main").innerText();
+      assert.match(texto, /Dinheiro \+ PIX/);
+      assert.match(texto, /PIX \+ Dinheiro \+ Fiado \(1\/2 parcelas quitadas\)/);
+      assert.match(texto, /Fiado \(0\/3 parcelas quitadas\)/);
+      assert.match(texto, /Dinheiro \+ Cartão de crédito/);
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+async function composicao(s, id) {
+  await s.abrir(`/vendas/${id}`, "Itens da venda");
+  const lista = s.pagina.getByRole("list", { name: "Formas de pagamento" });
+  await lista.waitFor();
+  return lista
+    .locator("li[data-forma]")
+    .evaluateAll((itens) =>
+      itens.map((li) => [
+        li.getAttribute("data-forma"),
+        li.textContent.replace(/\s+/g, " ").trim(),
+      ]),
+    );
+}
+
+describe("F-10 — cabeçalho do detalhe com todas as formas e valores", () => {
+  test("uma forma", async () => {
+    const s = await novaSessao();
+    try {
+      assert.deepEqual(await composicao(s, "venda-ficticia-v1"), [["PIX", "PIX R$ 100,00"]]);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("várias formas com valores individuais e parcelamento do cartão (soma = valor pago)", async () => {
+    const s = await novaSessao();
+    try {
+      assert.deepEqual(await composicao(s, "venda-ficticia-v3"), [
+        ["DINHEIRO", "Dinheiro R$ 60,00"],
+        ["CARTAO_DE_CREDITO", "Cartão de crédito R$ 240,00 · 3x"],
+      ]);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("FIADO com recebimento posterior: PIX na venda, Dinheiro depois, Fiado com parcelas e saldo", async () => {
+    const s = await novaSessao();
+    try {
+      assert.deepEqual(await composicao(s, "venda-ficticia-v4"), [
+        ["PIX", "PIX R$ 50,00"],
+        ["DINHEIRO", "Dinheiro R$ 25,00"],
+        ["FIADO", "Fiado R$ 50,00 · 2 parcelas (1 quitada) · saldo R$ 25,00"],
+      ]);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("só FIADO: nenhuma forma recebida, saldo integral", async () => {
+    const s = await novaSessao();
+    try {
+      assert.deepEqual(await composicao(s, "venda-ficticia-v6"), [
+        ["FIADO", "Fiado R$ 90,00 · 3 parcelas (0 quitadas) · saldo R$ 90,00"],
+      ]);
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+// ─── F-11: caixa sem "Recebimentos" ────────────────────────────────────────────────────────────────────────────────
+
+describe("F-11 — caixa sem a linha/métrica “Recebimentos” (constante 0 no backend)", () => {
+  test("lista do caixa: sem “Recebimentos”; “Devoluções hoje” com o valor calculado", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/caixa", "Devoluções hoje");
+      const texto = await s.pagina.locator("main").innerText();
+      assert.doesNotMatch(texto, /Recebimentos/);
+      const metrica = s.pagina
+        .getByText("Devoluções hoje")
+        .locator("xpath=ancestor::*[contains(., 'R$')][1]");
+      assert.match(await metrica.innerText(), /R\$\s?12,34/);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("detalhe e fechamento: sem “Recebimentos”; o recebimento posterior aparece nas movimentações de venda", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir(`/caixa/${CAIXA}`, "Resumo financeiro");
+      const texto = await s.pagina.locator("main").innerText();
+      assert.doesNotMatch(texto, /Recebimentos/);
+      assert.match(texto, /Recebimento da parcela 1\/2/);
+      await s.pagina.getByRole("button", { name: "Fechar caixa" }).click();
+      await s.dialogo().getByText("Devoluções").first().waitFor();
+      assert.doesNotMatch(await s.dialogo().innerText(), /Recebimentos/);
+    } finally {
+      await s.encerrar();
+    }
+  });
+});

@@ -118,19 +118,25 @@ function ColecoesPage() {
   const filtragem = useFiltrosFacetados({ itens: buscadas, grupos });
   const filtradas = filtragem.itensFiltrados;
 
-  const valoresIniciais: PeriodoFormValues = emEdicao
-    ? {
-        nome: emEdicao.nome,
-        descricao: emEdicao.descricao,
-        inicio: emEdicao.inicio.slice(0, 10),
-        fim: emEdicao.fim.slice(0, 10),
-        ativo: emEdicao.ativo,
-        destaque: emEdicao.destaque,
-        banner: emEdicao.banner,
-        fotoDestaque: emEdicao.fotoDestaque ?? "",
-        fotoBanner: emEdicao.fotoBanner ?? "",
-      }
-    : PERIODO_VALORES_PADRAO;
+  // Fase 8.3 (F-08) — memorizado por registro em edição (padrão de clientes, Etapa 6.1): sem isto, o re-render da
+  // falha da gravação recriava a referência e o `form.reset` do diálogo apagava os dados e os erros de campo.
+  const valoresIniciais = useMemo<PeriodoFormValues>(
+    () =>
+      emEdicao
+        ? {
+            nome: emEdicao.nome,
+            descricao: emEdicao.descricao,
+            inicio: emEdicao.inicio.slice(0, 10),
+            fim: emEdicao.fim.slice(0, 10),
+            ativo: emEdicao.ativo,
+            destaque: emEdicao.destaque,
+            banner: emEdicao.banner,
+            fotoDestaque: emEdicao.fotoDestaque ?? "",
+            fotoBanner: emEdicao.fotoBanner ?? "",
+          }
+        : PERIODO_VALORES_PADRAO,
+    [emEdicao],
+  );
 
   function abrirNova() {
     setEmEdicao(null);

@@ -85,7 +85,7 @@ export function seedVendas(
         valorFinal: Number(valorFinal.toFixed(2)),
         formaPagamento,
         status,
-        ...financeiroInicial(Number(valorFinal.toFixed(2)), formaPagamento),
+        ...financeiroInicial(Number(valorFinal.toFixed(2))),
       });
     }
   }

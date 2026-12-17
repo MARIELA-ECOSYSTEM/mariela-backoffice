@@ -1,4 +1,11 @@
 import type { Cliente } from "@/types/cliente";
+import {
+  dataCivilNoFuso,
+  diasEntre,
+  ehAnoBissexto,
+  somarDias,
+  type DataCivil,
+} from "@/utils/data-brasilia";
 
 /**
  * Regras de apresentação/relacionamento de clientes.
@@ -74,42 +81,60 @@ export const PERIODOS_ANIVERSARIO: { valor: PeriodoAniversario; label: string }[
   { valor: "mes", label: "Este mês" },
 ];
 
-/** Aniversário cai no período informado (semana = próximos 7 dias, mês = mês corrente). */
+/** Mês e dia de nascimento (`AAAA-MM-DD…`); `null` se ausente ou inválido. */
+function mesEDiaDeNascimento(dataNascimento: string | null): { mes: number; dia: number } | null {
+  if (!dataNascimento) return null;
+  const partes = dataNascimento.slice(0, 10).split("-");
+  const mes = Number(partes[1]);
+  const dia = Number(partes[2]);
+  return mes && dia ? { mes, dia } : null;
+}
+
+/**
+ * Fase 8.3 (DT-03) — dia em que o aniversário é comemorado no `ano`: 29/02 vira 28/02 em ano NÃO bissexto (mesma
+ * regra do backend, Fase 8.1); qualquer outra data é a própria.
+ */
+function aniversarioNoAno(mes: number, dia: number, ano: number): DataCivil {
+  if (mes === 2 && dia === 29 && !ehAnoBissexto(ano)) return { ano, mes: 2, dia: 28 };
+  return { ano, mes, dia };
+}
+
+/**
+ * Aniversário cai no período informado: hoje; amanhã; semana = hoje + os 7 dias seguintes; mês = mês corrente.
+ *
+ * Fase 8.3 (DT-03) — "hoje" é a data CIVIL de Brasília (nunca a do fuso do navegador nem UTC: às 22h30 de 28/02 em
+ * Brasília já é 01/03 em UTC) e quem nasceu em 29/02 faz aniversário em 28/02 nos anos não bissextos. Mesma regra e
+ * mesma janela do filtro do backend (`clientes-filtros.util.ts`, Fase 8.1).
+ */
 export function aniversarioNoPeriodo(
   dataNascimento: string | null,
   periodo: PeriodoAniversario,
   hoje = new Date(),
 ): boolean {
-  if (!dataNascimento) return false;
-  const partes = dataNascimento.slice(0, 10).split("-");
-  const mes = Number(partes[1]);
-  const dia = Number(partes[2]);
-  if (!mes || !dia) return false;
+  const nascimento = mesEDiaDeNascimento(dataNascimento);
+  if (!nascimento) return false;
+  const base = dataCivilNoFuso(hoje);
+  if (periodo === "mes") return nascimento.mes === base.mes;
 
-  const base = inicioDoDia(hoje);
-  if (periodo === "mes") return mes === base.getMonth() + 1;
-
-  const dias = periodo === "hoje" ? 0 : periodo === "amanha" ? 1 : 7;
-  for (let offset = 0; offset <= dias; offset += 1) {
-    const alvo = new Date(base);
-    alvo.setDate(base.getDate() + offset);
-    if (periodo === "amanha" && offset !== 1) continue;
-    if (alvo.getMonth() + 1 === mes && alvo.getDate() === dia) return true;
+  const primeiro = periodo === "amanha" ? 1 : 0;
+  const ultimo = periodo === "hoje" ? 0 : periodo === "amanha" ? 1 : 7;
+  for (let offset = primeiro; offset <= ultimo; offset += 1) {
+    const alvo = somarDias(base, offset);
+    const comemorado = aniversarioNoAno(nascimento.mes, nascimento.dia, alvo.ano);
+    if (comemorado.mes === alvo.mes && comemorado.dia === alvo.dia) return true;
   }
   return false;
 }
 
-/** Dias até o próximo aniversário (0 = hoje) — usado para ordenar a lista. */
+/** Dias até o próximo aniversário (0 = hoje, data civil de Brasília; 29/02 → 28/02 em ano não bissexto). */
 export function diasAteAniversario(dataNascimento: string | null, hoje = new Date()): number {
-  if (!dataNascimento) return Number.MAX_SAFE_INTEGER;
-  const partes = dataNascimento.slice(0, 10).split("-");
-  const mes = Number(partes[1]);
-  const dia = Number(partes[2]);
-  if (!mes || !dia) return Number.MAX_SAFE_INTEGER;
-  const base = inicioDoDia(hoje);
-  const proximo = new Date(base.getFullYear(), mes - 1, dia);
-  if (proximo.getTime() < base.getTime()) proximo.setFullYear(base.getFullYear() + 1);
-  return Math.round((proximo.getTime() - base.getTime()) / 86_400_000);
+  const nascimento = mesEDiaDeNascimento(dataNascimento);
+  if (!nascimento) return Number.MAX_SAFE_INTEGER;
+  const base = dataCivilNoFuso(hoje);
+  let proximo = aniversarioNoAno(nascimento.mes, nascimento.dia, base.ano);
+  if (diasEntre(base, proximo) < 0)
+    proximo = aniversarioNoAno(nascimento.mes, nascimento.dia, base.ano + 1);
+  return diasEntre(base, proximo);
 }
 
 /**

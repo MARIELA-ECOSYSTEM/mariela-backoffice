@@ -48,6 +48,7 @@ import {
 } from "@/services/operacoes/registro-operacoes";
 import { formatarData, formatarDataHora, formatarMoeda, pluralizar } from "@/utils/format";
 import { rotuloForma } from "@/utils/forma-pagamento";
+import { composicaoDoPagamento } from "@/utils/formas-venda";
 import { gerarIdempotencyKey } from "@/utils/idempotencia";
 import {
   concluirOperacao,
@@ -72,7 +73,12 @@ import {
   type StatusRestauracaoOperacao,
 } from "@/utils/operacao-cancelamento";
 import { vendasApi } from "@/services/api/vendas.api";
-import { LABEL_STATUS_VENDA, type CancelamentoPayload, type ParcelaVenda } from "@/types/venda";
+import {
+  LABEL_STATUS_VENDA,
+  type CancelamentoPayload,
+  type ParcelaVenda,
+  type VendaDetalhe,
+} from "@/types/venda";
 import { VARIANTE_STATUS_VENDA, descricaoItemVenda, percentualDesconto } from "@/utils/venda";
 
 export const Route = createFileRoute("/_backoffice/vendas/$id")({
@@ -100,6 +106,45 @@ export const Route = createFileRoute("/_backoffice/vendas/$id")({
 
 function Rotulo({ children }: { children: React.ReactNode }) {
   return <p className="text-xs font-medium text-muted-foreground">{children}</p>;
+}
+
+/**
+ * Fase 8.3 (F-10) — composição do pagamento no cabeçalho: uma linha por forma RECEBIDA (soma das linhas dessa forma,
+ * na venda e em recebimentos posteriores; com os parcelamentos de cartão) e, à parte, o FIADO (valor financiado,
+ * parcelas quitadas e saldo). Só dados de `pagamentos` e `parcelas` — sem `totalParcelas`.
+ */
+function ComposicaoPagamento({ venda }: { venda: VendaDetalhe }) {
+  const { recebidas, fiado } = composicaoDoPagamento(venda);
+  if (recebidas.length === 0 && !fiado) {
+    return <p className="text-sm">{rotuloForma(venda.formaPagamento)}</p>;
+  }
+  return (
+    <ul className="space-y-0.5 text-sm" aria-label="Formas de pagamento">
+      {recebidas.map((item) => (
+        <li key={item.forma} data-forma={item.forma}>
+          {rotuloForma(item.forma)}{" "}
+          <span className="tabular-nums">{formatarMoeda(item.valor)}</span>
+          {item.parcelamentos.length > 0 ? (
+            <span className="text-muted-foreground">
+              {" "}
+              · {item.parcelamentos.map((n) => `${n}x`).join(" / ")}
+            </span>
+          ) : null}
+        </li>
+      ))}
+      {fiado ? (
+        <li data-forma="FIADO">
+          Fiado <span className="tabular-nums">{formatarMoeda(fiado.valor)}</span>
+          <span className="text-muted-foreground">
+            {" "}
+            · {fiado.total === 1 ? "1 parcela" : `${fiado.total} parcelas`} ({fiado.quitadas}{" "}
+            {fiado.quitadas === 1 ? "quitada" : "quitadas"}) · saldo{" "}
+            <span className="tabular-nums">{formatarMoeda(fiado.saldo)}</span>
+          </span>
+        </li>
+      ) : null}
+    </ul>
+  );
 }
 
 /**
@@ -764,14 +809,9 @@ function VendaDetalhePage() {
                   <CreditCard aria-hidden className="mt-1 size-4 text-muted-foreground/70" />
                   <div>
                     <Rotulo>Pagamento</Rotulo>
-                    <p className="text-sm">
-                      {/* Fase 5.3 — a forma principal (código → rótulo); o saldo fiado aparece à parte, nunca como pago. */}
-                      {rotuloForma(venda.formaPagamento)}
-                      {venda.formaPagamento !== "FIADO" && venda.parcelas.length > 0
-                        ? " + Fiado"
-                        : ""}
-                      {venda.parcelas.length > 1 ? ` · fiado em ${venda.parcelas.length}x` : ""}
-                    </p>
+                    {/* Fase 8.3 (F-10) — TODAS as formas recebidas, com o valor de cada uma (Σ = valor pago), e o
+                        FIADO à parte: valor financiado, parcelas quitadas e saldo (nunca somado como pago). */}
+                    <ComposicaoPagamento venda={venda} />
                   </div>
                 </div>
                 <div className="flex items-start gap-2">

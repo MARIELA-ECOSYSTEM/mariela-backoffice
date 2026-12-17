@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowLeft, HandCoins, Lock, MinusCircle, PlusCircle } from "lucide-react";
+import { ArrowLeft, Lock, MinusCircle, PlusCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/layout/page";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +20,7 @@ import {
   useSaidaCaixa,
 } from "@/hooks/use-caixas";
 import { mensagemDeErro } from "@/services/api/client";
-import { formatarData, formatarDataHora, formatarMoeda } from "@/utils/format";
+import { formatarDataHora, formatarMoeda } from "@/utils/format";
 import { rotuloForma } from "@/utils/forma-pagamento";
 import {
   LABEL_STATUS_CAIXA,
@@ -50,14 +50,12 @@ export const Route = createFileRoute("/_backoffice/caixa/$id")({
       { title: "Detalhe do caixa — MARIELA Backoffice" },
       {
         name: "description",
-        content:
-          "Resumo financeiro, movimentações, vendas vinculadas, recebimentos de fiado e conferência do caixa.",
+        content: "Resumo financeiro, movimentações, vendas vinculadas e conferência do caixa.",
       },
       { property: "og:title", content: "Detalhe do caixa — MARIELA Backoffice" },
       {
         property: "og:description",
-        content:
-          "Resumo financeiro, movimentações, vendas vinculadas, recebimentos de fiado e conferência do caixa.",
+        content: "Resumo financeiro, movimentações, vendas vinculadas e conferência do caixa.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -329,12 +327,9 @@ function CaixaDetalhePage() {
         </CardHeader>
         <CardContent className="space-y-5">
           <GrupoResumo titulo="Entradas">
+            {/* Fase 8.3 (F-11) — sem "Recebimentos de parcelas": constante 0 no backend; recebimentos posteriores e
+                baixas de parcela entram em "Total de vendas" (Etapa 18.2) e aparecem nas movimentações. */}
             <ResumoItem rotulo="Total de vendas" valor={caixa.resumo.totalVendas} tom="entrada" />
-            <ResumoItem
-              rotulo="Recebimentos de parcelas"
-              valor={caixa.resumo.recebimentos}
-              tom="entrada"
-            />
             <ResumoItem
               rotulo="Entradas manuais"
               valor={caixa.resumo.entradasManuais}
@@ -496,53 +491,9 @@ function CaixaDetalhePage() {
         </CardContent>
       </Card>
 
-      <Card className="mb-6">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 font-display text-2xl">
-            <HandCoins aria-hidden className="size-5 text-primary" />
-            Recebimentos de fiado
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {caixa.recebimentos.length === 0 ? (
-            <EmptyState
-              titulo="Nenhum recebimento neste caixa"
-              descricao="As baixas de parcelas de vendas em pagamento aparecem aqui."
-            />
-          ) : (
-            <ul className="divide-y divide-border/50">
-              {caixa.recebimentos.map((recebimento) => (
-                <li key={recebimento.id} className="flex flex-wrap justify-between gap-3 py-3">
-                  <div className="min-w-0">
-                    <Link
-                      to="/vendas/$id"
-                      params={{ id: recebimento.vendaId }}
-                      className="text-sm text-primary hover:underline"
-                    >
-                      {recebimento.vendaCodigo}
-                    </Link>
-                    <p className="text-sm">{recebimento.clienteNome}</p>
-                    <p className="text-xs text-muted-foreground">
-                      Parcela {recebimento.parcelaNumero}/{recebimento.parcelaTotal} · Vencimento{" "}
-                      {formatarData(recebimento.vencimento)} · Recebido em{" "}
-                      {formatarDataHora(recebimento.dataHora)}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-base font-semibold tabular-nums text-success">
-                      + {formatarMoeda(recebimento.valor)}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {rotuloForma(recebimento.formaPagamento)} · {recebimento.responsavelNome}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-
+      {/* Fase 8.3 (F-11) — sem o card "Recebimentos de fiado": o backend sempre devolve `recebimentos` vazio (Etapa
+          18.2), então o card dizia "Nenhum recebimento neste caixa" mesmo quando havia recebimentos. Eles aparecem nas
+          movimentações (tipo venda) e no detalhe de cada venda. */}
       {movimentacao ? (
         <MovimentacaoCaixaDialog
           tipo={movimentacao}

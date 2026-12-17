@@ -5,11 +5,13 @@ import { clonar, db, gerarId, recalcularProduto } from "./db";
 import type { Produto } from "@/types/produto";
 import type {
   EntradaEstoqueRequest,
+  MovimentacaoEstoque,
   ResumoEstoqueProduto,
   SaidaEstoqueRequest,
 } from "@/types/estoque";
 import type { Variante } from "@/types/variante";
 import { capaDoProduto, urlsDoProduto } from "@/utils/galeria";
+import { dataCivilNoFuso } from "@/utils/data-brasilia";
 
 /**
  * Fase 2 — espelho de `EstoqueService.registrarManual` do backend: mesma `idempotencyKey` + mesma movimentação →
@@ -111,10 +113,12 @@ export function registerEstoqueMocks(): void {
     const produto = encontrarProduto(payload.produtoId);
     const variante = encontrarVariante(produto, payload.varianteId);
 
+    let alvo: { id: string; quantidade: number };
     if (payload.tamanhoId) {
       const tamanho = variante.tamanhos.find((t) => t.id === payload.tamanhoId);
       if (!tamanho) throw ApiError.notFound("Tamanho não encontrado.");
       tamanho.quantidade += payload.quantidade;
+      alvo = tamanho;
     } else {
       const nome = payload.tamanho?.trim();
       if (!nome) {
@@ -125,15 +129,17 @@ export function registerEstoqueMocks(): void {
       const existente = variante.tamanhos.find(
         (t) => t.tamanho.toLowerCase() === nome.toLowerCase(),
       );
-      if (existente) existente.quantidade += payload.quantidade;
-      else
-        variante.tamanhos.push({
-          id: gerarId("tam"),
-          tamanho: nome,
-          quantidade: payload.quantidade,
-        });
+      if (existente) {
+        existente.quantidade += payload.quantidade;
+        alvo = existente;
+      } else {
+        const novo = { id: gerarId("tam"), tamanho: nome, quantidade: payload.quantidade };
+        variante.tamanhos.push(novo);
+        alvo = novo;
+      }
     }
 
+    registrarNoLedger("entrada", produto.id, variante.id, alvo, payload.quantidade, null);
     recalcularProduto(produto);
     lembrarChave(payload.idempotencyKey, assinatura);
     return { data: clonar(produto) };
@@ -171,8 +177,91 @@ export function registerEstoqueMocks(): void {
     }
 
     tamanho.quantidade -= payload.quantidade;
+    registrarNoLedger(
+      "saida",
+      produto.id,
+      variante.id,
+      tamanho,
+      payload.quantidade,
+      payload.motivo,
+    );
     recalcularProduto(produto);
     lembrarChave(payload.idempotencyKey, assinatura);
     return { data: clonar(produto) };
+  });
+
+  // Fase 8.3 (F-05) — espelho de `GET /estoque/movimentacoes` (Backend Fase 8.1): filtros com E, mais recentes
+  // primeiro, paginação `page`/`limit` (máx. 100) e período `de`/`ate` por data civil (AAAA-MM-DD, inclusivo).
+  registerMock("GET", "/estoque/movimentacoes", ({ query }) => {
+    const texto = (chave: string) => {
+      const valor = query[chave];
+      return valor === undefined || valor === null || valor === "" ? undefined : String(valor);
+    };
+    const page = Number(query["page"] ?? 1);
+    const limit = Number(query["limit"] ?? 20);
+    const errors: ApiFieldError[] = [];
+    if (!Number.isInteger(page) || page < 1)
+      errors.push({ field: "page", message: "A página mínima é 1." });
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+      errors.push({ field: "limit", message: "O limite máximo é 100." });
+    const tipo = texto("tipo");
+    if (tipo && tipo !== "entrada" && tipo !== "saida")
+      errors.push({ field: "tipo", message: "Tipo deve ser entrada ou saida." });
+    const de = texto("de");
+    const ate = texto("ate");
+    if (de && ate && de > ate)
+      errors.push({
+        field: "ate",
+        message: "A data final deve ser igual ou posterior à data inicial.",
+      });
+    if (errors.length) throw ApiError.validation("Dados inválidos.", errors);
+
+    const filtradas = ledger
+      .filter((linha) => {
+        // Dia CIVIL de Brasília, como o backend (não o dia UTC do instante).
+        const civil = dataCivilNoFuso(new Date(linha.criadoEm));
+        const dia = `${civil.ano}-${String(civil.mes).padStart(2, "0")}-${String(civil.dia).padStart(2, "0")}`;
+        return (
+          (!texto("produtoId") || linha.produtoId === texto("produtoId")) &&
+          (!texto("varianteId") || linha.varianteId === texto("varianteId")) &&
+          (!texto("tamanhoId") || linha.tamanhoId === texto("tamanhoId")) &&
+          (!tipo || linha.tipo === tipo) &&
+          (!de || dia >= de) &&
+          (!ate || dia <= ate)
+        );
+      })
+      .sort((a, b) => b.criadoEm.localeCompare(a.criadoEm) || b.id.localeCompare(a.id));
+    const total = filtradas.length;
+    return {
+      data: clonar(filtradas.slice((page - 1) * limit, page * limit)),
+      meta: { total, page, limit, totalPages: Math.max(1, Math.ceil(total / limit)) },
+    };
+  });
+}
+
+/** Fase 8.3 (F-05) — ledger em memória do mock, alimentado pelas entradas e saídas manuais. */
+const ledger: MovimentacaoEstoque[] = [];
+
+function registrarNoLedger(
+  tipo: "entrada" | "saida",
+  produtoId: string,
+  varianteId: string,
+  tamanho: { id: string; quantidade: number },
+  quantidade: number,
+  motivo: string | null,
+): void {
+  ledger.push({
+    id: gerarId("mov"),
+    produtoId,
+    varianteId,
+    tamanhoId: tamanho.id,
+    tipo,
+    quantidade,
+    saldoResultante: tamanho.quantidade,
+    motivo: motivo?.trim() || null,
+    usuarioId: null,
+    origem: "manual",
+    vendaId: null,
+    criadoEm: new Date().toISOString(),
   });
 }

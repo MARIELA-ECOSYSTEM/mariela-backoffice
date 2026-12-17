@@ -91,12 +91,14 @@ jobs:
     # Etapa 6.1 — 25 → 30 min: um passo a mais (endereco-cliente.ui.mjs, ~2–3 min com o aquecimento do Vite).
     # Fase 7.1 — 30 → 35 min: mais um passo (foto-venda.ui.mjs, ~1–2 min com o aquecimento do Vite).
     # Fase 8.2 — 35 → 40 min: mais um passo (operacoes.ui.mjs, ~1–2 min com o aquecimento do Vite).
-    timeout-minutes: 40
+    # Fase 8.3 — 40 → 50 min: mais um passo (integracao.ui.mjs, ~5–6 min: 25 cenários, dois com o TIMEOUT de 15 s).
+    timeout-minutes: 50
     # Fase 22.8.9.9.5 (M3.1) — dois arquivos, cada um no seu passo: `cancelamento.ui.mjs` (Vite na porta 5317) e
     # `galeria.ui.mjs` (galeria de fotos do produto, porta 5318). Os dois seguem o mesmo modelo descrito abaixo.
     # Fase 22.8.9.9.7 — terceiro passo: `csp.ui.mjs` (CSP do bundle desktop, porta 5319; ver o passo).
     # Etapa 6.1 — `endereco-cliente.ui.mjs` (porta 5321; ver o passo).
     # Fase 7.1 — `foto-venda.ui.mjs` (porta 5323; ver o passo).
+    # Fase 8.3 — `integracao.ui.mjs` (porta 5325; ver o passo).
     # Sem VITE_* aqui de propósito: `tests/ui/cancelamento.ui.mjs` sobe o Vite com `VITE_USE_MOCK_API=false` e
     # `VITE_API_URL` apontando para um caminho FICTÍCIO na própria origem, atende toda a API com um backend falso em
     # memória e ABORTA qualquer requisição do navegador para fora de `localhost` (o teste falha se houver chamada de
@@ -174,6 +176,17 @@ jobs:
         env:
           UI_PORT: "5324"
         run: node --test --test-concurrency=1 tests/ui/operacoes.ui.mjs
+
+      # Fase 8.3 — integração funcional: edição preservada após 400 nos cinco cadastros (F-08), cadastro de produto com
+      # idempotencyKey (DT-02: timeout + nova tentativa com a mesma chave, duplo clique, envios simultâneos, 409) e
+      # exclusão com estoque (409 PRODUCT_HAS_STOCK), histórico de movimentações de estoque (F-05), vendas por todas as
+      # formas (F-09, F-10, F-12) e caixa sem "Recebimentos" (F-11). Backend falso em memória na própria origem
+      # (porta 5325); qualquer requisição externa é abortada e reprova.
+      - name: Testes de interface (integração funcional)
+        if: ${{ !cancelled() }}
+        env:
+          UI_PORT: "5325"
+        run: node --test --test-concurrency=1 tests/ui/integracao.ui.mjs
 
       # Fase 22.8.9.9.7 — Content Security Policy do app desktop, no BUNDLE DE PRODUÇÃO. O próprio teste gera o bundle
       # com `bun --no-env-file run build:desktop` (o MESMO comando do `beforeBuildCommand` do Tauri; é o único build deste

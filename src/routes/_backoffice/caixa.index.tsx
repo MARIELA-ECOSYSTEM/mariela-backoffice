@@ -1,14 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import {
-  ArrowDownCircle,
-  ArrowUpCircle,
-  Banknote,
-  HandCoins,
-  Landmark,
-  Scale,
-  Undo2,
-} from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, Banknote, Landmark, Scale, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/layout/page";
 import { Badge } from "@/components/ui/badge";
@@ -246,7 +238,7 @@ function CaixaPage() {
               </div>
             </div>
 
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <Metrica
                 rotulo="Entradas"
                 valor={atual.resumo.totalEntradas}
@@ -266,12 +258,8 @@ function CaixaPage() {
                 icone={Banknote}
                 detalhe={`${atual.resumo.quantidadeVendas} venda(s) vinculada(s)`}
               />
-              <Metrica
-                rotulo="Recebimentos"
-                valor={atual.resumo.recebimentos}
-                tipo="valor"
-                icone={HandCoins}
-              />
+              {/* Fase 8.3 (F-11) — sem a métrica "Recebimentos": constante 0 no backend (recebimentos e baixas de
+                  parcela estão em "Vendas", Etapa 18.2). */}
               <Metrica
                 rotulo="Devoluções"
                 valor={atual.resumo.devolucoes}
@@ -311,12 +299,13 @@ function CaixaPage() {
           tipo="valor"
           icone={ArrowDownCircle}
         />
+        {/* Fase 8.3 (F-11) — "Recebimentos hoje" era constante 0 no backend (recebimentos estão em "Entradas hoje");
+            no lugar, as devoluções do dia, que são calculadas. */}
         <Metrica
-          rotulo="Recebimentos hoje"
-          valor={estatisticas?.recebimentosHoje ?? 0}
+          rotulo="Devoluções hoje"
+          valor={estatisticas?.devolucoesHoje ?? 0}
           tipo="valor"
-          icone={HandCoins}
-          detalhe={`Devoluções: ${formatarMoeda(estatisticas?.devolucoesHoje ?? 0)}`}
+          icone={Undo2}
         />
         <Metrica
           rotulo="Caixas fechados"

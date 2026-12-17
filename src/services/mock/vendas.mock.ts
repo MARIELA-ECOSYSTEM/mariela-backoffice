@@ -157,7 +157,6 @@ function sincronizarResumo(venda: VendaDetalhe): void {
     valorPago: venda.valorPago,
     valorPendente: venda.valorPendente,
     valorDevolvido: venda.valorDevolvido,
-    parcelasPagas: venda.parcelas.filter((parcela) => parcela.pagoEm).length,
     totalItens: venda.totalItens,
   });
   sincronizarAgregadosClientes();
@@ -207,8 +206,17 @@ export function registerVendasMocks(): void {
   /** Estatísticas precisam ser registradas ANTES de /vendas/:id. */
   registerMock("GET", "/vendas/estatisticas", () => ({ data: estatisticas(db.vendas) }));
 
+  // Fase 8.3 (F-09/F-12) — como o backend (`GET /vendas` devolve o documento completo): cada venda da lista traz
+  // as linhas de pagamento e as parcelas do FIADO, de onde as telas derivam formas e parcelas.
   registerMock("GET", "/vendas", () => ({
-    data: clonar(db.vendas),
+    data: clonar(
+      db.vendas.map((resumo) => {
+        const detalhe = db.vendasDetalhes.find((item) => item.id === resumo.id);
+        return detalhe
+          ? { ...resumo, pagamentos: detalhe.pagamentos, parcelas: detalhe.parcelas }
+          : resumo;
+      }),
+    ),
     meta: { total: db.vendas.length },
   }));
 
@@ -290,7 +298,6 @@ export function registerVendasMocks(): void {
       venda.pagamentos.reduce((total, pagamento) => total + pagamento.valor, 0),
     );
     venda.valorPendente = arredondar(Math.max(0, venda.valorFinal - venda.valorPago));
-    venda.parcelasPagas = venda.parcelas.filter((item) => item.pagoEm).length;
     if (venda.valorPendente === 0) venda.status = "concluida";
     venda.historico.push({
       id: gerarId("ev"),
@@ -384,7 +391,6 @@ export function registerVendasMocks(): void {
       venda.pagamentos.reduce((total, pagamento) => total + pagamento.valor, 0),
     );
     venda.valorPendente = arredondar(Math.max(0, venda.valorFinal - venda.valorPago));
-    venda.parcelasPagas = venda.parcelas.filter((item) => item.pagoEm).length;
     if (venda.valorPendente === 0) venda.status = "concluida";
     recalcularParcelas(venda);
     venda.historico.push({

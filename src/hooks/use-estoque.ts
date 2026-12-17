@@ -2,7 +2,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { estoqueApi } from "@/services/api/estoque.api";
 import { produtosKeys } from "./use-produtos";
 import { dashboardKeys } from "./use-dashboard";
-import type { EntradaEstoqueRequest, SaidaEstoqueRequest } from "@/types/estoque";
+import type {
+  EntradaEstoqueRequest,
+  FiltrosMovimentacoes,
+  SaidaEstoqueRequest,
+} from "@/types/estoque";
 import type { FiltroDisponibilidade } from "@/types/produto";
 
 export const estoqueKeys = {
@@ -12,6 +16,18 @@ export const estoqueKeys = {
     disponibilidade?: FiltroDisponibilidade | undefined;
   }) => ["estoque", "lista", filtros] as const,
 };
+
+/**
+ * Fase 8.3 (F-05) — histórico de movimentações. A chave inclui todos os filtros e a página: mudar qualquer um refaz a
+ * consulta. Os dados da página anterior ficam visíveis durante a troca de página (`placeholderData`).
+ */
+export function useMovimentacoesEstoque(filtros: FiltrosMovimentacoes) {
+  return useQuery({
+    queryKey: [...estoqueKeys.todos, "movimentacoes", filtros] as const,
+    queryFn: () => estoqueApi.movimentacoes(filtros),
+    placeholderData: (anterior) => anterior,
+  });
+}
 
 export function useEstoque(filtros: {
   busca?: string | undefined;

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { CreditCard, Pencil, Plus, Power, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -98,18 +98,25 @@ function AdquirentesPage() {
   const total = data?.meta.total ?? 0;
   const totalPaginas = data?.meta.totalPages ?? 1;
 
-  const valoresIniciais: AdquirenteFormValues = emEdicao
-    ? {
-        nome: emEdicao.nome,
-        ativo: emEdicao.ativo,
-        observacao: emEdicao.observacao ?? "",
-        tabelaTarifas: emEdicao.tabelaTarifas.map((tarifa) => ({
-          modalidade: tarifa.modalidade,
-          parcelas: tarifa.parcelas,
-          percentual: tarifa.percentual,
-        })),
-      }
-    : ADQUIRENTE_VALORES_PADRAO;
+  // Fase 8.3 (F-08) — memorizado por registro em edição (padrão de clientes, Etapa 6.1): o diálogo faz
+  // `form.reset(valoresIniciais)` sempre que esta referência muda. Recriado a cada render, o re-render causado pela
+  // falha da gravação resetava o formulário e apagava o que a pessoa digitou e os erros de campo da API.
+  const valoresIniciais = useMemo<AdquirenteFormValues>(
+    () =>
+      emEdicao
+        ? {
+            nome: emEdicao.nome,
+            ativo: emEdicao.ativo,
+            observacao: emEdicao.observacao ?? "",
+            tabelaTarifas: emEdicao.tabelaTarifas.map((tarifa) => ({
+              modalidade: tarifa.modalidade,
+              parcelas: tarifa.parcelas,
+              percentual: tarifa.percentual,
+            })),
+          }
+        : ADQUIRENTE_VALORES_PADRAO,
+    [emEdicao],
+  );
 
   function abrirNova() {
     setEmEdicao(null);

@@ -192,18 +192,24 @@ function VendedoresPage() {
   const paginaAtual = Math.min(pagina, totalPaginas);
   const visiveis = filtrados.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA);
 
-  const valoresIniciais: VendedorFormValues = emEdicao
-    ? {
-        nome: emEdicao.nome,
-        foto: emEdicao.foto ?? "",
-        telefone: formatarTelefone(emEdicao.telefone),
-        dataNascimento: emEdicao.dataNascimento?.slice(0, 10) ?? "",
-        observacao: emEdicao.observacao,
-        senha: "",
-        confirmacaoSenha: "",
-        ativo: emEdicao.ativo,
-      }
-    : VENDEDOR_VALORES_PADRAO;
+  // Fase 8.3 (F-08) — memorizado por registro em edição (padrão de clientes, Etapa 6.1): sem isto, o re-render da
+  // falha da gravação recriava a referência e o `form.reset` do diálogo apagava os dados e os erros de campo.
+  const valoresIniciais = useMemo<VendedorFormValues>(
+    () =>
+      emEdicao
+        ? {
+            nome: emEdicao.nome,
+            foto: emEdicao.foto ?? "",
+            telefone: formatarTelefone(emEdicao.telefone),
+            dataNascimento: emEdicao.dataNascimento?.slice(0, 10) ?? "",
+            observacao: emEdicao.observacao,
+            senha: "",
+            confirmacaoSenha: "",
+            ativo: emEdicao.ativo,
+          }
+        : VENDEDOR_VALORES_PADRAO,
+    [emEdicao],
+  );
 
   function abrirNovo() {
     setEmEdicao(null);

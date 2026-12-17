@@ -42,8 +42,12 @@ export const produtosApi = {
     return data;
   },
 
-  async criar(payload: ProdutoPayload): Promise<Produto> {
-    const { data } = await apiClient.post<Produto>("/produtos", payload);
+  /**
+   * Fase 8.3 (DT-02) — `idempotencyKey` (UUID) identifica a OPERAÇÃO lógica de cadastro: a mesma chave em toda nova
+   * tentativa (timeout, rede) faz o backend devolver o produto já criado, sem duplicar (contrato da Fase 8.1).
+   */
+  async criar(payload: ProdutoPayload, idempotencyKey: string): Promise<Produto> {
+    const { data } = await apiClient.post<Produto>("/produtos", { ...payload, idempotencyKey });
     return data;
   },
 

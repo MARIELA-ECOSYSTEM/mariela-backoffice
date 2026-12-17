@@ -43,7 +43,14 @@ function useInvalidarProdutos() {
 export function useCriarProduto() {
   const invalidar = useInvalidarProdutos();
   return useMutation({
-    mutationFn: (payload: ProdutoPayload) => produtosApi.criar(payload),
+    // Fase 8.3 (DT-02) — a chave vem de quem monta a operação (`iniciarOperacao`), nunca é gerada aqui.
+    mutationFn: ({
+      payload,
+      idempotencyKey,
+    }: {
+      payload: ProdutoPayload;
+      idempotencyKey: string;
+    }) => produtosApi.criar(payload, idempotencyKey),
     onSuccess: (produto: Produto) => invalidar(produto.id),
   });
 }

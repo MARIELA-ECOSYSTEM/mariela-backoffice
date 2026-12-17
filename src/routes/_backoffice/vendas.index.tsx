@@ -1,4 +1,5 @@
 import { FORMAS_PAGAMENTO, rotuloForma } from "@/utils/forma-pagamento";
+import { parcelasDoFiado, textoBuscaFormas, vendaTemForma } from "@/utils/formas-venda";
 import { useMemo, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { BadgeDollarSign, Ban, Clock3, Receipt, TicketPercent } from "lucide-react";
@@ -117,8 +118,10 @@ function VendasPage() {
         id: "pagamento",
         label: "Forma de pagamento",
         // Fase 5.3 — a lista FIXA de códigos (rótulo para exibir; o filtro compara o código).
+        // Fase 8.3 (F-09) — corresponde se QUALQUER forma da venda for a escolhida (todas as linhas de pagamento e o
+        // FIADO), não só a primeira. A venda aparece uma vez só, mesmo com várias linhas da mesma forma.
         opcoes: FORMAS_PAGAMENTO.map((forma) => ({ valor: forma, label: rotuloForma(forma) })),
-        corresponde: (venda, valor) => venda.formaPagamento === valor,
+        corresponde: (venda, valor) => vendaTemForma(venda, valor),
       },
       {
         id: "caixa",
@@ -162,7 +165,8 @@ function VendasPage() {
             : valor === "pendente"
               ? venda.valorPendente > 0
               : valor === "parcelada"
-                ? venda.totalParcelas > 1
+                ? // Fase 8.3 (F-12) — parcelada = FIADO com mais de uma parcela, contado das próprias parcelas.
+                  (parcelasDoFiado(venda)?.total ?? 0) > 1
                 : venda.valorDevolvido > 0,
       },
     ],
@@ -178,7 +182,8 @@ function VendasPage() {
         venda.numero.includes(termo) ||
         venda.clienteNome.toLowerCase().includes(termo) ||
         venda.vendedorNome.toLowerCase().includes(termo) ||
-        rotuloForma(venda.formaPagamento).toLowerCase().includes(termo),
+        // Fase 8.3 (F-09) — busca em TODAS as formas da venda (rótulo e código).
+        textoBuscaFormas(venda).includes(termo),
     );
   }, [vendas, busca]);
 

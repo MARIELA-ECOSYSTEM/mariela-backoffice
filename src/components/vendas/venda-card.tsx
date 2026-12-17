@@ -7,7 +7,7 @@ import { CodigoBadge } from "@/components/common/codigo-badge";
 import { LABEL_STATUS_VENDA, type VendaResumo } from "@/types/venda";
 import { VARIANTE_STATUS_VENDA, percentualDesconto } from "@/utils/venda";
 import { formatarDataHora, formatarMoeda, pluralizar } from "@/utils/format";
-import { rotuloForma } from "@/utils/forma-pagamento";
+import { rotuloFormasDaVenda } from "@/utils/formas-venda";
 
 function Linha({ icon: Icone, label, valor }: { icon: typeof User; label: string; valor: string }) {
   return (
@@ -55,12 +55,9 @@ export function VendaCard({ venda }: { venda: VendaResumo }) {
           <Linha
             icon={CreditCard}
             label="Pagamento"
-            valor={
-              // Fase 5.3 — parcelas da venda existem só no FIADO (saldo a receber), nunca no cartão.
-              venda.totalParcelas > 1
-                ? `${rotuloForma(venda.formaPagamento)} · fiado ${venda.parcelasPagas}/${venda.totalParcelas} parcelas`
-                : rotuloForma(venda.formaPagamento)
-            }
+            // Fase 8.3 (F-09/F-12) — todas as formas, e as parcelas do FIADO contadas das próprias parcelas devolvidas
+            // pela API (nunca de `totalParcelas`).
+            valor={rotuloFormasDaVenda(venda)}
           />
           {venda.caixaCodigo ? (
             <Linha icon={Landmark} label="Caixa" valor={venda.caixaCodigo} />

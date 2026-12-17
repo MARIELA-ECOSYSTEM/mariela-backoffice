@@ -170,19 +170,25 @@ function FornecedoresPage() {
   const paginaAtual = Math.min(pagina, totalPaginas);
   const visiveis = filtrados.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA);
 
-  const valoresIniciais: FornecedorFormValues = emEdicao
-    ? {
-        nome: emEdicao.nome,
-        foto: emEdicao.foto ?? "",
-        contato: emEdicao.contato,
-        telefone: formatarTelefone(emEdicao.telefone),
-        email: emEdicao.email,
-        cnpj: emEdicao.cnpj,
-        instagram: emEdicao.instagram,
-        observacao: emEdicao.observacao,
-        ...(emEdicao.endereco ?? ENDERECO_VAZIO),
-      }
-    : FORNECEDOR_VALORES_PADRAO;
+  // Fase 8.3 (F-08) — memorizado por registro em edição (padrão de clientes, Etapa 6.1): sem isto, o re-render da
+  // falha da gravação recriava a referência e o `form.reset` do diálogo apagava os dados e os erros de campo.
+  const valoresIniciais = useMemo<FornecedorFormValues>(
+    () =>
+      emEdicao
+        ? {
+            nome: emEdicao.nome,
+            foto: emEdicao.foto ?? "",
+            contato: emEdicao.contato,
+            telefone: formatarTelefone(emEdicao.telefone),
+            email: emEdicao.email,
+            cnpj: emEdicao.cnpj,
+            instagram: emEdicao.instagram,
+            observacao: emEdicao.observacao,
+            ...(emEdicao.endereco ?? ENDERECO_VAZIO),
+          }
+        : FORNECEDOR_VALORES_PADRAO,
+    [emEdicao],
+  );
 
   function abrirNovo() {
     setEmEdicao(null);

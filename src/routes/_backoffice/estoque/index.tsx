@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Settings2 } from "lucide-react";
+import { History, Settings2 } from "lucide-react";
 import { Page } from "@/components/layout/page";
 import { Card } from "@/components/ui/card";
 import { BuscaInput } from "@/components/common/data-toolbar";
@@ -140,6 +140,15 @@ function EstoquePage() {
       titulo="Estoque"
       breadcrumbs={[{ label: "Catálogo" }, { label: "Estoque" }]}
       descricao="O estoque pertence ao produto: total, variantes por cor e quantidade por tamanho. As alterações são feitas por entrada e saída."
+      acoes={
+        // Fase 8.3 (F-05) — histórico das entradas e saídas (somente leitura).
+        <Button asChild variant="outline">
+          <Link to="/estoque/movimentacoes">
+            <History aria-hidden className="size-4" />
+            Histórico de movimentações
+          </Link>
+        </Button>
+      }
     >
       <PainelFiltros
         grupos={filtragem.grupos}

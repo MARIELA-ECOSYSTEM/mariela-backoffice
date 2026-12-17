@@ -1,4 +1,5 @@
 import type { Vendedor } from "@/types/vendedor";
+import { dataCivilNoFuso } from "@/utils/data-brasilia";
 
 /** Regras de apresentação/ordenação de vendedores (fora dos componentes). */
 
@@ -67,11 +68,11 @@ export function ultimaVendaNoPeriodo(vendedor: Vendedor, periodo: string): boole
   return new Date(vendedor.ultimaVenda).getTime() >= Date.now() - dias * 86_400_000;
 }
 
-/** Aniversário do vendedor no mês corrente. */
+/** Aniversário do vendedor no mês corrente (Fase 8.3 — mês civil de Brasília, como o filtro do backend). */
 export function nascimentoNoMes(dataNascimento: string | null, hoje = new Date()): boolean {
   if (!dataNascimento) return false;
   const mes = Number(dataNascimento.slice(5, 7));
-  return mes === hoje.getMonth() + 1;
+  return mes === dataCivilNoFuso(hoje).mes;
 }
 
 export type OrdenacaoVendedor =

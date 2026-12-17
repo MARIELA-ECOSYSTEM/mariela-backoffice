@@ -9,9 +9,19 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useFilaFotos } from "@/hooks/use-fila-fotos";
 import { useCriarProduto } from "@/hooks/use-produtos";
+import { AvisoOperacaoPendente } from "@/components/common/aviso-operacao-pendente";
 import { mensagemDeErro } from "@/services/api/client";
 import type { ProdutoFormValues } from "@/schemas/produto.schema";
+import { ApiError } from "@/types/api";
 import type { Produto } from "@/types/produto";
+import {
+  concluirOperacao,
+  contextoOperacao,
+  descartarOperacao,
+  iniciarOperacao,
+  operacaoPendente,
+  type OperacaoPendente,
+} from "@/utils/operacao-pendente";
 
 export const Route = createFileRoute("/_backoffice/produtos/novo")({
   ssr: false,
@@ -33,17 +43,50 @@ export const Route = createFileRoute("/_backoffice/produtos/novo")({
  * cadastro falhar, nada é enviado (a seleção continua). Se o vídeo falhar, o produto NÃO é criado de novo: a tela
  * passa a ser o vídeo do produto já criado, onde ele pode ser reenviado.
  */
+/**
+ * Fase 8.3 (DT-02) — UMA `idempotencyKey` por OPERAÇÃO de cadastro (mesmo registro de `operacao-pendente.ts` usado no
+ * estoque e no caixa):
+ *   - a chave nasce no primeiro envio e é reutilizada em toda nova tentativa da MESMA operação;
+ *   - resultado incerto (timeout, rede, 502/503/504): a operação fica pendente com a chave e o payload FIXADOS — o
+ *     formulário dá lugar ao aviso, e só "Tentar novamente" (mesma chave e mesmo corpo: o backend devolve o produto já
+ *     criado, sem duplicar) ou o descarte explícito seguem; a pendência sobrevive a sair e voltar a esta tela;
+ *   - erro definitivo (400, 409, 500…): nada foi criado; a operação é encerrada e o próximo envio é uma operação nova;
+ *   - sucesso: a operação é encerrada; um novo cadastro independente usa chave nova.
+ * Duplo clique e envios simultâneos não geram segunda requisição: `iniciarOperacao` devolve `null` enquanto a operação
+ * está em andamento (além da guarda síncrona do `ProdutoForm`). A chave nunca aparece na interface.
+ */
+const CONTEXTO_CRIACAO = contextoOperacao.criarProduto();
+
+function mensagemDeFalhaDoCadastro(error: unknown): string {
+  if (error instanceof ApiError && error.code === "IDEMPOTENCY_KEY_CONFLICT") {
+    return "Este cadastro já tinha sido registrado com outros dados, ou o produto criado foi excluído. Confira a lista de produtos antes de cadastrar de novo.";
+  }
+  return mensagemDeErro(error, "Não foi possível criar o produto.");
+}
+
 function NovoProdutoPage() {
   const navigate = useNavigate();
   const criar = useCriarProduto();
   const [criado, setCriado] = useState<Produto | null>(null);
   const filaVideo = useFilaFotos({ imagensNaGaleria: 0, kind: "video" });
   const enviouRef = useRef(false);
+  const [pendente, setPendente] = useState<OperacaoPendente<ProdutoFormValues> | null>(() =>
+    operacaoPendente<ProdutoFormValues>(CONTEXTO_CRIACAO),
+  );
+  const incerta = pendente?.estado === "incerta" ? pendente : null;
 
-  async function onSubmit(values: ProdutoFormValues) {
+  /** Envia a operação de cadastro. Em erro definitivo, relança (o `ProdutoForm` aplica os erros de campo). */
+  async function enviar(values: ProdutoFormValues) {
     if (criado) return; // nunca cria o mesmo produto duas vezes
+    const operacao = iniciarOperacao(CONTEXTO_CRIACAO, values);
+    if (!operacao) return; // envio desta operação ainda em andamento (duplo clique / simultâneo)
     try {
-      const produto = await criar.mutateAsync(values);
+      const produto = await criar.mutateAsync({
+        payload: operacao.payload,
+        idempotencyKey: operacao.chave,
+      });
+      concluirOperacao(CONTEXTO_CRIACAO);
+      setPendente(null);
       toast.success(
         "Produto criado com sucesso. Cadastre as cores para enviar as fotos de cada uma.",
       );
@@ -53,9 +96,28 @@ function NovoProdutoPage() {
       }
       setCriado(produto);
     } catch (error) {
-      toast.error(mensagemDeErro(error, "Não foi possível criar o produto."));
+      if (concluirOperacao(CONTEXTO_CRIACAO, error) === "incerta") {
+        setPendente(operacaoPendente<ProdutoFormValues>(CONTEXTO_CRIACAO));
+        toast.error(
+          "O servidor não confirmou o cadastro. Use “Tentar novamente” — não cadastre o produto de novo.",
+        );
+        return;
+      }
+      setPendente(null);
+      toast.error(mensagemDeFalhaDoCadastro(error));
       throw error;
     }
+  }
+
+  function tentarNovamente() {
+    if (!incerta) return;
+    // Reenvia a MESMA operação (mesma chave, mesmo corpo). Erro definitivo já foi avisado por toast.
+    enviar(incerta.payload).catch(() => undefined);
+  }
+
+  function descartarPendente() {
+    descartarOperacao(CONTEXTO_CRIACAO);
+    setPendente(null);
   }
 
   // Produto confirmado pelo backend: só agora o vídeo escolhido é enviado (uma vez, por decisão do operador).
@@ -103,42 +165,55 @@ function NovoProdutoPage() {
             </Card>
           </>
         ) : (
-          <ProdutoForm
-            onSubmit={onSubmit}
-            enviando={criar.isPending}
-            onCancel={() => void navigate({ to: "/produtos" })}
-            secaoExtra={
-              <>
-                <Card className="shadow-card">
-                  <CardHeader>
-                    <CardTitle className="font-display text-xl">Fotos</CardTitle>
-                  </CardHeader>
-                  <CardContent>
-                    <p className="text-sm text-muted-foreground">
-                      Cada cor do produto tem a sua galeria de fotos. Depois de criar o produto,
-                      cadastre as cores e envie as fotos de cada uma na edição do produto.
-                    </p>
-                  </CardContent>
-                </Card>
-                <Card className="shadow-card">
-                  <CardHeader>
-                    <CardTitle className="font-display text-xl">Vídeo</CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2">
-                    <p className="text-xs text-muted-foreground">
-                      O vídeo escolhido aqui é enviado depois que o produto for criado.
-                    </p>
-                    <SeletorVideo
-                      fila={filaVideo}
-                      produtoId={null}
-                      substituiMidiaId={null}
-                      rotulo="Selecionar vídeo"
-                    />
-                  </CardContent>
-                </Card>
-              </>
-            }
-          />
+          <>
+            {incerta ? (
+              <AvisoOperacaoPendente
+                resumo={`Cadastro do produto “${incerta.payload.nome}”`}
+                enviando={criar.isPending}
+                onTentarNovamente={tentarNovamente}
+                onDescartar={descartarPendente}
+              />
+            ) : null}
+            {/* Escondido (não desmontado) durante a pendência: os dados digitados voltam se a nova tentativa for recusada. */}
+            <div hidden={Boolean(incerta)}>
+              <ProdutoForm
+                onSubmit={enviar}
+                enviando={criar.isPending}
+                onCancel={() => void navigate({ to: "/produtos" })}
+                secaoExtra={
+                  <>
+                    <Card className="shadow-card">
+                      <CardHeader>
+                        <CardTitle className="font-display text-xl">Fotos</CardTitle>
+                      </CardHeader>
+                      <CardContent>
+                        <p className="text-sm text-muted-foreground">
+                          Cada cor do produto tem a sua galeria de fotos. Depois de criar o produto,
+                          cadastre as cores e envie as fotos de cada uma na edição do produto.
+                        </p>
+                      </CardContent>
+                    </Card>
+                    <Card className="shadow-card">
+                      <CardHeader>
+                        <CardTitle className="font-display text-xl">Vídeo</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-2">
+                        <p className="text-xs text-muted-foreground">
+                          O vídeo escolhido aqui é enviado depois que o produto for criado.
+                        </p>
+                        <SeletorVideo
+                          fila={filaVideo}
+                          produtoId={null}
+                          substituiMidiaId={null}
+                          rotulo="Selecionar vídeo"
+                        />
+                      </CardContent>
+                    </Card>
+                  </>
+                }
+              />
+            </div>
+          </>
         )}
       </div>
     </Page>

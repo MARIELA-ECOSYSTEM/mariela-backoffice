@@ -1,4 +1,4 @@
-import { rotuloForma, type FormaPagamento, type FormaRecebimento } from "@/utils/forma-pagamento";
+import { rotuloForma, type FormaRecebimento } from "@/utils/forma-pagamento";
 import type { Produto } from "@/types/produto";
 import type {
   EventoVenda,
@@ -26,7 +26,6 @@ import { fotoDaVariante } from "@/utils/galeria";
 /** Campos financeiros neutros usados pelos seeds antes do detalhamento. */
 export function financeiroInicial(
   valorFinal: number,
-  formaPagamento: FormaPagamento,
 ): Pick<
   VendaResumo,
   | "caixaId"
@@ -40,11 +39,8 @@ export function financeiroInicial(
   | "valorDevolvido"
   | "temPromocao"
   | "temDesconto"
-  | "totalParcelas"
-  | "parcelasPagas"
 > {
-  // Fase 5.3 — parcelas da venda só existem no FIADO (o parcelamento do cartão é do pagamento, não da venda).
-  const parcelado = formaPagamento === "FIADO";
+  // Fase 8.3 (F-12) — sem `totalParcelas`/`parcelasPagas`: as parcelas do FIADO são as próprias `parcelas` da venda.
   return {
     caixaId: null,
     caixaCodigo: null,
@@ -57,8 +53,6 @@ export function financeiroInicial(
     valorDevolvido: 0,
     temPromocao: false,
     temDesconto: false,
-    totalParcelas: parcelado ? 3 : 1,
-    parcelasPagas: parcelado ? 3 : 1,
   };
 }
 
@@ -268,8 +262,6 @@ export function detalharVenda(venda: VendaResumo, catalogo: Produto[]): VendaDet
   venda.valorDevolvido = cancelamento?.valorDevolvido ?? 0;
   venda.temPromocao = descontoPromocional > 0;
   venda.temDesconto = descontoVenda > 0;
-  venda.totalParcelas = totalParcelas;
-  venda.parcelasPagas = parcelas.filter((parcela) => parcela.pagoEm).length;
   venda.status = status;
   recalcularParcelas({ parcelas, status });
   venda.caixaId = `cx_${caixaCodigo.toLowerCase()}`;

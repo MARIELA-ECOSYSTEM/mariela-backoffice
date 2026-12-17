@@ -69,8 +69,14 @@ export interface VendaResumo {
    * FIADO só quando a venda é inteiramente fiada. Exibir com `rotuloForma`.
    */
   formaPagamento: FormaPagamento;
-  totalParcelas: number;
-  parcelasPagas: number;
+  /**
+   * Fase 8.3 (F-09/F-12) — o `GET /vendas` devolve o documento completo da venda: TODAS as linhas de pagamento (na venda
+   * e depois) e as parcelas do FIADO. As telas derivam formas e parcelas daqui (`utils/formas-venda.ts`). Opcionais: a
+   * forma principal continua sendo o único dado garantido em qualquer resposta. `totalParcelas`/`parcelasPagas` não são
+   * mais lidos (o contrato de novas vendas não os usa).
+   */
+  pagamentos?: PagamentoVenda[];
+  parcelas?: ParcelaVenda[];
   status: StatusVenda;
 }
 

@@ -290,7 +290,8 @@ describe("Mock API — Correção D2: recebimentos distribuídos entre as parcel
   async function vendaComParcelasAbertas() {
     const lista = (await pedir<VendaDetalhe[]>("GET", "/vendas")).data;
     const candidata = lista.find(
-      (v) => v.status === "em_pagamento" && v.totalParcelas - v.parcelasPagas >= 2,
+      // F-12 — parcelas abertas derivadas das parcelas persistidas, não de contadores.
+      (v) => v.status === "em_pagamento" && v.parcelas.filter((p) => p.saldo > 0).length >= 2,
     );
     if (!candidata) throw new Error("seed sem venda com duas parcelas abertas");
     return (await pedir<VendaDetalhe>("GET", `/vendas/${candidata.id}`)).data;

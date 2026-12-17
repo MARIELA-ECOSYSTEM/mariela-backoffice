@@ -44,6 +44,51 @@ function validarPayload(payload: Partial<ProdutoPayload>): void {
   if (errors.length) throw ApiError.validation("Dados inválidos.", errors);
 }
 
+/**
+ * Fase 8.3 (DT-02) — espelho de `ProdutosService.criar` do backend (Fase 8.1): mesma `idempotencyKey` + mesmo
+ * cadastro (normalizado) → devolve o produto já criado; corpo diferente, ou produto já excluído → 409
+ * `IDEMPOTENCY_KEY_CONFLICT`. Sem chave, cada chamada cria um produto, como antes.
+ */
+const criacoesPorChave = new Map<string, { assinatura: string; produtoId: string }>();
+
+function assinaturaDaCriacao(payload: Partial<ProdutoPayload>): string {
+  return JSON.stringify([
+    payload.nome?.trim() ?? "",
+    payload.descricao?.trim() ?? "",
+    payload.categoria?.trim() ?? "",
+    payload.colecaoId?.trim() || null,
+    payload.campanhaId?.trim() || null,
+    payload.fornecedorId?.trim() || null,
+    payload.precoCusto ?? null,
+    payload.precoVenda ?? null,
+    payload.ehNovidade ?? false,
+  ]);
+}
+
+function replayDaCriacao(
+  idempotencyKey: string | undefined,
+  payload: Partial<ProdutoPayload>,
+): Produto | null {
+  const chave = idempotencyKey?.trim();
+  if (!chave) return null;
+  const anterior = criacoesPorChave.get(chave);
+  if (!anterior) return null;
+  const conflito = (message: string) =>
+    new ApiError({ statusCode: 409, code: "IDEMPOTENCY_KEY_CONFLICT", message });
+  if (anterior.assinatura !== assinaturaDaCriacao(payload)) {
+    throw conflito(
+      "Esta idempotencyKey já foi usada para criar um produto com dados diferentes. Gere uma nova chave para este cadastro.",
+    );
+  }
+  const produto = db.produtos.find((p) => p.id === anterior.produtoId);
+  if (!produto) {
+    throw conflito(
+      "O produto criado com esta idempotencyKey já foi excluído. Gere uma nova chave para cadastrar outro produto.",
+    );
+  }
+  return produto;
+}
+
 function ordenar(lista: Produto[], campo: string, ordem: string): Produto[] {
   const fator = ordem === "desc" ? -1 : 1;
   return [...lista].sort((a, b) => {
@@ -107,7 +152,11 @@ export function registerProdutosMocks(): void {
   }));
 
   registerMock("POST", "/produtos", ({ body }) => {
-    const payload = (body ?? {}) as ProdutoPayload;
+    const { idempotencyKey, ...payload } = (body ?? {}) as ProdutoPayload & {
+      idempotencyKey?: string;
+    };
+    const replay = replayDaCriacao(idempotencyKey, payload);
+    if (replay) return { data: clonar(replay) };
     validarPayload(payload);
     const produto: Produto = {
       id: gerarId("prd"),
@@ -133,6 +182,12 @@ export function registerProdutosMocks(): void {
       atualizadoEm: agora(),
     };
     db.produtos.unshift(produto);
+    if (idempotencyKey?.trim()) {
+      criacoesPorChave.set(idempotencyKey.trim(), {
+        assinatura: assinaturaDaCriacao(payload),
+        produtoId: produto.id,
+      });
+    }
     return { data: clonar(produto) };
   });
 
@@ -173,6 +228,21 @@ export function registerProdutosMocks(): void {
   registerMock("DELETE", "/produtos/:id", ({ params }) => {
     const index = db.produtos.findIndex((p) => p.id === params["id"]);
     if (index < 0) throw ApiError.notFound("Produto não encontrado.");
+    // Fase 8.3 — espelho do backend (Fase 8.1, DT-01): saldo em qualquer tamanho bloqueia a exclusão.
+    const pecas = db.produtos[index]!.variantes.reduce(
+      (total, variante) =>
+        total + variante.tamanhos.reduce((soma, tamanho) => soma + tamanho.quantidade, 0),
+      0,
+    );
+    if (pecas !== 0) {
+      const mensagem = `Este produto ainda tem ${pecas} peça(s) em estoque. Zere o estoque de todos os tamanhos com uma saída de estoque (com motivo) antes de excluir o produto.`;
+      throw new ApiError({
+        statusCode: 409,
+        code: "PRODUCT_HAS_STOCK",
+        message: mensagem,
+        errors: [{ field: "produtoId", message: mensagem }],
+      });
+    }
     db.produtos.splice(index, 1);
     return { data: { id: params["id"]! } };
   });

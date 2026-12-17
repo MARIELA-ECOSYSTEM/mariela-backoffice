@@ -1,6 +1,9 @@
 import { apiClient } from "./client";
 import type {
   EntradaEstoqueRequest,
+  FiltrosMovimentacoes,
+  MovimentacaoEstoque,
+  PaginaMovimentacoes,
   ResumoEstoqueProduto,
   SaidaEstoqueRequest,
 } from "@/types/estoque";
@@ -26,5 +29,26 @@ export const estoqueApi = {
   async saida(payload: SaidaEstoqueRequest): Promise<Produto> {
     const { data } = await apiClient.post<Produto>("/estoque/saida", payload);
     return data;
+  },
+  /** Fase 8.3 (F-05) — histórico paginado do ledger (somente leitura), mais recentes primeiro. */
+  async movimentacoes(filtros: FiltrosMovimentacoes): Promise<PaginaMovimentacoes> {
+    const { data, meta } = await apiClient.get<MovimentacaoEstoque[]>("/estoque/movimentacoes", {
+      params: {
+        produtoId: filtros.produtoId,
+        varianteId: filtros.varianteId,
+        tamanhoId: filtros.tamanhoId,
+        tipo: filtros.tipo,
+        de: filtros.de,
+        ate: filtros.ate,
+        page: filtros.page,
+        limit: filtros.limit,
+      },
+    });
+    return {
+      movimentacoes: data,
+      total: meta?.total ?? data.length,
+      page: meta?.page ?? filtros.page,
+      totalPages: meta?.totalPages ?? 1,
+    };
   },
 };

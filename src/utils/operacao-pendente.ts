@@ -84,4 +84,6 @@ export const contextoOperacao = {
   caixa: (tipo: "entrada" | "saida", caixaId: string) => `caixa:${tipo}:${caixaId}`,
   recebimento: (vendaId: string) => `venda:recebimento:${vendaId}`,
   baixaParcela: (vendaId: string, parcelaId: string) => `venda:baixa:${vendaId}:${parcelaId}`,
+  /** Fase 8.3 (DT-02) — cadastro de produto: no máximo UMA operação de criação pendente por vez. */
+  criarProduto: () => "produto:criar",
 };

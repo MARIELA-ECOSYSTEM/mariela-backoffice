@@ -122,8 +122,10 @@ export function FechamentoCaixaDialog({
             <p className="mb-2 text-sm font-medium text-foreground/80">Resumo do sistema</p>
             <dl className="space-y-1">
               <Linha rotulo="Valor de abertura" valor={formatarMoeda(caixa.resumo.valorAbertura)} />
+              {/* Fase 8.3 (F-11) — sem a linha "Recebimentos": o backend a envia sempre como 0 (desde a Etapa 18.2 os
+                  recebimentos posteriores e as baixas de parcela entram em "Total de vendas"); exibi-la parecia um valor
+                  calculado. */}
               <Linha rotulo="Total de vendas" valor={formatarMoeda(caixa.resumo.totalVendas)} />
-              <Linha rotulo="Recebimentos" valor={formatarMoeda(caixa.resumo.recebimentos)} />
               <Linha
                 rotulo="Entradas manuais"
                 valor={formatarMoeda(caixa.resumo.entradasManuais)}

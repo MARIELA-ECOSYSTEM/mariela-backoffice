@@ -195,11 +195,9 @@ export interface Caixa {
  * tipo de movimento distinto de "venda" foi abolido do domínio do Caixa; o
  * backend sempre devolve `CaixaDetalhe.recebimentos` vazio (ver
  * `CaixaDetalheResposta.recebimentos: never[]` em `caixas.service.ts`).
- * Este tipo NÃO é reintroduzido como conceito de domínio — existe só porque
- * `caixa.$id.tsx` ("Recebimentos de fiado") ainda desestrutura os campos de
- * cada item num `.map()`, e um array sempre vazio ainda precisa de um
- * elemento tipado para essa leitura continuar compilando sem reescrever a
- * tela (fora do escopo desta etapa — não redesenhar telas).
+ * Este tipo NÃO é reintroduzido como conceito de domínio — só tipa o campo
+ * (sempre vazio) da resposta. Fase 8.3 (F-11): nenhuma tela o lê mais — o
+ * card "Recebimentos de fiado" de `caixa.$id.tsx` foi removido.
  */
 export interface ItemRecebimentoLegado {
   id: string;
