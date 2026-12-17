@@ -130,10 +130,10 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
 
+      # Fase 8.2.1 — a versão (1.100.0) vem FIXA no `action.yml` deste commit da branch `1.100.0`; a action não tem
+      # input `toolchain` (era ignorado e gerava o aviso "Unexpected input(s) 'toolchain'").
       - name: Instalar Rust ${{ env.RUST_VERSION }}
         uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # branch 1.100.0
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
 
       - name: Instalar dependências do frontend (lockfile congelado)
         run: bun install --frozen-lockfile

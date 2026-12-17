@@ -209,17 +209,27 @@ jobs:
           persist-credentials: false
 
       # Mesma action e mesmo commit do `release.yml` (dtolnay/rust-toolchain, branch 1.100.0).
+      # Fase 8.2.1 — neste commit da branch `1.100.0` a versão vem FIXA no próprio `action.yml`
+      # (`toolchain: 1.100.0`); os únicos inputs são `targets`/`target`/`components`. Passar `toolchain:` gerava o
+      # aviso "Unexpected input(s) 'toolchain'" e era ignorado. A versão é conferida no passo seguinte.
       - name: Instalar Rust ${{ env.RUST_VERSION }} (rustfmt e clippy)
         uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # branch 1.100.0
         with:
-          toolchain: ${{ env.RUST_VERSION }}
           components: rustfmt, clippy
 
-      - name: Versões
+      # Fase 8.2.1 — prova no log a versão efetivamente usada e FALHA se ela não for a `RUST_VERSION` deste workflow
+      # (ex.: SHA da action trocado sem atualizar a variável, ou vice-versa).
+      - name: Versões (rustc precisa ser exatamente RUST_VERSION)
         run: |
-          rustc --version
+          $rustc = rustc --version
+          $rustc
           cargo --version
           cargo clippy --version
+          cargo fmt --version
+          if (-not $rustc.StartsWith("rustc $env:RUST_VERSION ")) {
+            Write-Output "::error::rustc instalado ($rustc) diferente de RUST_VERSION ($env:RUST_VERSION)."
+            exit 1
+          }
 
       - name: cargo fmt --check
         run: cargo fmt --check
