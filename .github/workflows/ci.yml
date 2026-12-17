@@ -22,6 +22,8 @@ concurrency:
 env:
   BUN_VERSION: "1.4.2"
   NODE_VERSION: "24.19.0"
+  # Fase 8.2 — a mesma do `release.yml` (toolchain com que os testes Rust foram validados; MSRV do crate: 1.77.2).
+  RUST_VERSION: "1.100.0"
 
 jobs:
   validacao:
@@ -78,12 +80,18 @@ jobs:
       - name: Build de produção do frontend
         run: bun run build
 
+      # Fase 8.2 (SEG-01) — audit COMPLETO, sem nenhuma exceção (mesma política do Backend): qualquer advisory, de
+      # qualquer gravidade, reprova o job.
+      - name: Audit de dependências
+        run: bun audit
+
   interface:
     name: Testes de interface (Playwright + Chrome, backend falso)
     runs-on: ubuntu-24.04
     # Etapa 6.1 — 25 → 30 min: um passo a mais (endereco-cliente.ui.mjs, ~2–3 min com o aquecimento do Vite).
     # Fase 7.1 — 30 → 35 min: mais um passo (foto-venda.ui.mjs, ~1–2 min com o aquecimento do Vite).
-    timeout-minutes: 35
+    # Fase 8.2 — 35 → 40 min: mais um passo (operacoes.ui.mjs, ~1–2 min com o aquecimento do Vite).
+    timeout-minutes: 40
     # Fase 22.8.9.9.5 (M3.1) — dois arquivos, cada um no seu passo: `cancelamento.ui.mjs` (Vite na porta 5317) e
     # `galeria.ui.mjs` (galeria de fotos do produto, porta 5318). Os dois seguem o mesmo modelo descrito abaixo.
     # Fase 22.8.9.9.7 — terceiro passo: `csp.ui.mjs` (CSP do bundle desktop, porta 5319; ver o passo).
@@ -156,6 +164,17 @@ jobs:
         if: ${{ !cancelled() }}
         run: node --test --test-concurrency=1 tests/ui/foto-venda.ui.mjs
 
+      # Fase 8.2 (CI-03) — operações essenciais (Fase 2 e Fase 5.3): entrada/saída de estoque, sangria e recebimento
+      # com resposta perdida (aviso de pendência e nova tentativa com a MESMA idempotencyKey, um registro só), "Dar
+      # baixa" escolhendo a forma, formas fechadas (só os quatro códigos recebíveis, cartão com adquirente e parcelas)
+      # e resumo do caixa. Backend falso em memória na própria origem, que deduplica pela chave como o real; qualquer
+      # requisição externa é abortada e reprova. `UI_PORT` explícita (5324): o padrão do arquivo (5319) é a do CSP.
+      - name: Testes de interface (operações essenciais)
+        if: ${{ !cancelled() }}
+        env:
+          UI_PORT: "5324"
+        run: node --test --test-concurrency=1 tests/ui/operacoes.ui.mjs
+
       # Fase 22.8.9.9.7 — Content Security Policy do app desktop, no BUNDLE DE PRODUÇÃO. O próprio teste gera o bundle
       # com `bun --no-env-file run build:desktop` (o MESMO comando do `beforeBuildCommand` do Tauri; é o único build deste
       # job — o `bun run build` do job `validacao` é outro alvo e roda noutra máquina, não há artefato a reaproveitar),
@@ -170,3 +189,53 @@ jobs:
         env:
           CSP_PORT: "5319"
         run: node --test --test-concurrency=1 tests/ui/csp.ui.mjs
+
+  # Fase 8.2 (CI-02) — crate Tauri no Windows, o único alvo do app (instalador NSIS): o código `cfg(windows)` (Credential
+  # Manager, mutex, manifesto dos testes de ACL) só compila e é testado aqui. Perfil de depuração: o Tauri usa a `devUrl`
+  # e não exige o `dist` do frontend. `--locked`: respeita o Cargo.lock. Nenhum warning suprimido: `-D warnings` em todos
+  # os alvos, no build OFICIAL e nos builds dos ambientes isolado e de homologação — esses dois com a própria
+  # configuração em `TAURI_CONFIG` (como o CLI faz com `--config`), senão o `build.rs` recusa a feature, de propósito.
+  rust:
+    name: Rust (fmt, clippy, testes) — Windows
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Mesma action e mesmo commit do `release.yml` (dtolnay/rust-toolchain, branch 1.100.0).
+      - name: Instalar Rust ${{ env.RUST_VERSION }} (rustfmt e clippy)
+        uses: dtolnay/rust-toolchain@d5e4d57b030548f435d0befec15ff413a2c60eff # branch 1.100.0
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt, clippy
+
+      - name: Versões
+        run: |
+          rustc --version
+          cargo --version
+          cargo clippy --version
+
+      - name: cargo fmt --check
+        run: cargo fmt --check
+
+      - name: cargo clippy — build oficial (todos os alvos, -D warnings)
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: cargo clippy — ambiente isolado (todos os alvos, -D warnings)
+        run: |
+          $env:TAURI_CONFIG = Get-Content tauri.isolado.conf.json -Raw
+          cargo clippy --locked --all-targets --features ambiente-isolado -- -D warnings
+
+      - name: cargo clippy — ambiente de homologação (todos os alvos, -D warnings)
+        run: |
+          $env:TAURI_CONFIG = Get-Content tauri.homologacao.conf.json -Raw
+          cargo clippy --locked --all-targets --features ambiente-homologacao -- -D warnings
+
+      - name: cargo test (build oficial)
+        run: cargo test --locked

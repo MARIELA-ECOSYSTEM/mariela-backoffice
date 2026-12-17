@@ -31,6 +31,11 @@ pub const OFICIAL: Identidade = Identidade {
 };
 
 /// Ambiente de desenvolvimento ISOLADO (`bun run tauri:isolado`): nada em comum com a produção.
+///
+/// Fase 8.2 — este arquivo é DADO compartilhado com o `build.rs` (que precisa de todas as identidades em qualquer
+/// build). No crate, `ISOLADO` só é usado com a feature `ambiente-isolado` e nos testes; no build oficial ele não tem
+/// uso de propósito — o `allow` vale SÓ nessa combinação (nunca com a feature nem nos testes).
+#[cfg_attr(not(any(test, feature = "ambiente-isolado")), allow(dead_code))]
 pub const ISOLADO: Identidade = Identidade {
     identifier: "com.mariela.backoffice.isolado",
     alvo_credencial: "com.mariela.backoffice.isolado:sessao:v1",
@@ -40,6 +45,10 @@ pub const ISOLADO: Identidade = Identidade {
 
 /// Fase 7.6.1 — HOMOLOGAÇÃO desktop (build release com a feature `ambiente-homologacao`, Backend LOCAL): nada em
 /// comum com a produção nem com o isolado.
+///
+/// Fase 8.2 — mesmo critério de `ISOLADO`: sem uso no build oficial; o `allow` vale só fora da feature
+/// `ambiente-homologacao` e fora dos testes.
+#[cfg_attr(not(any(test, feature = "ambiente-homologacao")), allow(dead_code))]
 pub const HOMOLOGACAO: Identidade = Identidade {
     identifier: "com.mariela.backoffice.homologacao",
     alvo_credencial: "com.mariela.backoffice.homologacao:sessao:v1",

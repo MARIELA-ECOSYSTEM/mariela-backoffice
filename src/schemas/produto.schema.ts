@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 /** Espelha `@IsNumber({ maxDecimalPlaces: 2 })` do backend (class-validator). */
 function temAteDuasCasasDecimais(valor: number): boolean {
@@ -6,9 +6,25 @@ function temAteDuasCasasDecimais(valor: number): boolean {
   return partes.length === 1 || partes[1]!.length <= 2;
 }
 
-const precoComDuasCasas = z.coerce
-  .number({ invalid_type_error: "Informe um valor." })
-  .refine(temAteDuasCasasDecimais, "Informe um valor com até 2 casas decimais.");
+/**
+ * Fase 8.2 (zod 4) — equivalente ao antigo `{ invalid_type_error: "Informe um valor." }`: a mensagem vale SÓ para o
+ * erro de tipo (ex.: texto que não vira número); as demais regras mantêm as mensagens próprias.
+ */
+const ERRO_DE_TIPO_NUMERICO = {
+  error: (issue: { code?: string }) =>
+    issue.code === "invalid_type" ? "Informe um valor." : undefined,
+};
+
+/**
+ * Fase 8.2 (zod 4) — `z.coerce.number<number>()` mantém o tipo de ENTRADA como `number` (no zod 4 o padrão passou a
+ * ser `unknown`), exatamente como no zod 3: os formulários continuam tipados como antes.
+ */
+const numeroCoagido = () => z.coerce.number<number>(ERRO_DE_TIPO_NUMERICO);
+
+const precoComDuasCasas = numeroCoagido().refine(
+  temAteDuasCasasDecimais,
+  "Informe um valor com até 2 casas decimais.",
+);
 
 export const produtoSchema = z.object({
   nome: z.string().trim().min(1, "Nome é obrigatório.").max(120, "Máximo de 120 caracteres."),
@@ -39,8 +55,7 @@ export type VarianteFormValues = z.infer<typeof varianteSchema>;
 
 export const tamanhoSchema = z.object({
   tamanho: z.string().trim().min(1, "Tamanho é obrigatório."),
-  quantidade: z.coerce
-    .number({ invalid_type_error: "Informe um valor." })
+  quantidade: numeroCoagido()
     .int("Use números inteiros.")
     .min(0, "Quantidade deve ser maior ou igual a zero."),
 });
@@ -49,8 +64,7 @@ export type TamanhoFormValues = z.infer<typeof tamanhoSchema>;
 
 export const entradaSchema = z.object({
   tamanhoId: z.string().min(1, "Selecione o tamanho."),
-  quantidade: z.coerce
-    .number({ invalid_type_error: "Informe um valor." })
+  quantidade: numeroCoagido()
     .int("Use números inteiros.")
     .positive("Quantidade deve ser maior que zero."),
 });

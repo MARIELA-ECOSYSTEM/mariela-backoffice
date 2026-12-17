@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { Plus, Trash2 } from "lucide-react";
 import {
   Dialog,
@@ -40,13 +40,19 @@ import { LABEL_MODALIDADE_TARIFA, MODALIDADES_TARIFA } from "@/types/adquirente"
 const tarifaSchema = z
   .object({
     modalidade: z.enum(["debito", "credito"]),
+    // Fase 8.2 (zod 4) — `<number>` mantém a entrada tipada como no zod 3; a mensagem vale só para erro de tipo
+    // (equivalente ao antigo `invalid_type_error`).
     parcelas: z.coerce
-      .number({ invalid_type_error: "Informe um número." })
+      .number<number>({
+        error: (issue) => (issue.code === "invalid_type" ? "Informe um número." : undefined),
+      })
       .int("Use um número inteiro de parcelas.")
       .min(1, "Parcelas deve ser maior ou igual a 1.")
       .max(24, "Parcelas não pode ser maior que 24."),
     percentual: z.coerce
-      .number({ invalid_type_error: "Informe um valor." })
+      .number<number>({
+        error: (issue) => (issue.code === "invalid_type" ? "Informe um valor." : undefined),
+      })
       .min(0, "Percentual não pode ser negativo."),
   })
   .superRefine((valor, ctx) => {

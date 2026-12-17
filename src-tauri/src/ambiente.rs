@@ -15,7 +15,13 @@
 //! Fase 7.6.1 — terceiro ambiente: HOMOLOGAÇÃO desktop (feature `ambiente-homologacao`), build release com identidade,
 //! credencial, mutex e diretório de dados próprios, falando só com um Backend LOCAL (CSP conferida no `build.rs`).
 
-pub use crate::identidades::{Identidade, HOMOLOGACAO, ISOLADO, OFICIAL};
+pub use crate::identidades::{Identidade, OFICIAL};
+// Fase 8.2 (clippy `-D warnings`) — as outras identidades só existem onde são usadas: na feature do próprio ambiente
+// (`ATUAL`, `injetor_falhas`) e nos testes. No build oficial não há referência a elas (nem código morto).
+#[cfg(any(test, feature = "ambiente-homologacao"))]
+pub use crate::identidades::HOMOLOGACAO;
+#[cfg(any(test, feature = "ambiente-isolado"))]
+pub use crate::identidades::ISOLADO;
 
 #[cfg(all(feature = "ambiente-isolado", not(debug_assertions)))]
 compile_error!(
@@ -75,23 +81,7 @@ impl ErroAmbiente {
     }
 }
 
-/// Regra pura (testável nas duas configurações sem recompilar): `isolado` = feature ativa; `depuracao` =
-/// `debug_assertions`; `identifier` e `diretorio_redefinido` vêm da configuração compilada.
-pub fn decidir(
-    isolado: bool,
-    depuracao: bool,
-    identifier: &str,
-    diretorio_redefinido: bool,
-) -> Result<(), ErroAmbiente> {
-    decidir_para(
-        if isolado { ISOLADO } else { OFICIAL },
-        depuracao,
-        identifier,
-        diretorio_redefinido,
-    )
-}
-
-/// Fase 7.6.1 — mesma regra, para qualquer identidade esperada (oficial, isolado ou homologação). Só a OFICIAL é
+/// Fase 7.6.1 — a regra pura, para qualquer identidade esperada (oficial, isolado ou homologação). Só a OFICIAL é
 /// barrada em debug: as outras duas têm identidade própria e nunca tocam os dados do app instalado.
 pub fn decidir_para(
     esperada: Identidade,
@@ -130,6 +120,27 @@ pub fn validar(config: &tauri::Config) -> Result<(), ErroAmbiente> {
 #[cfg(test)]
 mod testes {
     use super::*;
+
+    /// Atalho dos testes (antes público; desde a Fase 7.6.1 o app usa só `decidir_para`): `isolado` = feature ativa;
+    /// `depuracao` = `debug_assertions`; `identifier` e `diretorio_redefinido` vêm da configuração compilada.
+    fn decidir(
+        isolado: bool,
+        depuracao: bool,
+        identifier: &str,
+        diretorio_redefinido: bool,
+    ) -> Result<(), ErroAmbiente> {
+        decidir_para(
+            if isolado { ISOLADO } else { OFICIAL },
+            depuracao,
+            identifier,
+            diretorio_redefinido,
+        )
+    }
+
+    // Fase 8.2 (clippy `assertions_on_constants`) — no build oficial, `OFICIAL_ATIVO` é verdade por construção:
+    // conferido em tempo de compilação (mais forte que um `assert!` em execução).
+    #[cfg(not(any(feature = "ambiente-isolado", feature = "ambiente-homologacao")))]
+    const _: () = assert!(OFICIAL_ATIVO);
 
     #[test]
     fn identidade_oficial_e_exatamente_a_anterior_a_m7() {
@@ -175,8 +186,7 @@ mod testes {
         } else if cfg!(feature = "ambiente-homologacao") {
             assert_eq!(ATUAL, HOMOLOGACAO);
         } else {
-            assert_eq!(ATUAL, OFICIAL);
-            assert!(OFICIAL_ATIVO);
+            assert_eq!(ATUAL, OFICIAL); // `OFICIAL_ATIVO` é conferido em tempo de compilação (acima)
         }
     }
 
