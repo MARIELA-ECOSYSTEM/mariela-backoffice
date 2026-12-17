@@ -13,11 +13,11 @@ process.env.VITE_API_URL = "http://api.ficticia.invalid/api/v1";
 
 const { ApiError } = await import("@/types/api");
 const { handleMockRequest } = await import("@/services/mock/mock-transport");
-const { db } = await import("@/services/mock/db");
 const armazenamento = await import("@/services/mock/armazenamento-midia.mock");
 const { reiniciarGaleriaMock } = await import("@/services/mock/galeria.mock");
 const envio = await import("@/services/midia/envio-midia");
 const registro = await import("@/services/midia/registro-confirmacoes");
+const { isolarMockDb, produtoDoSeed } = await import("./apoio/mock-db");
 type ApiGaleriaEnvio = import("@/services/midia/envio-midia").ApiGaleriaEnvio;
 type DependenciasEnvio = import("@/services/midia/envio-midia").DependenciasEnvio;
 type HttpMethod = import("@/services/api/client").HttpMethod;
@@ -77,6 +77,9 @@ function abrirApp(
 const jpg = (n = 1) => new File([new Uint8Array(512)], `foto-${n}.jpg`, { type: "image/jpeg" });
 const confirmar = (r: { uploadId: string }) => ({ uploadId: r.uploadId });
 
+// Fase 8.3.1 — o banco da Mock API é da suíte inteira: este arquivo o devolve como encontrou.
+isolarMockDb();
+
 let produto: Produto;
 let outro: Produto;
 beforeEach(() => {
@@ -85,7 +88,8 @@ beforeEach(() => {
   armazenamento.reiniciarArmazenamentoMock();
   armazenamento.definirRelogioMidiaMock(null);
   reiniciarGaleriaMock();
-  [produto, outro] = [db.produtos[0]!, db.produtos[1]!];
+  // Fase 8.3.1 — pelos ids fixos do seed (nunca por posição: outro arquivo pode ter cadastrado produtos antes).
+  [produto, outro] = [produtoDoSeed("prd_001"), produtoDoSeed("prd_002")];
   for (const p of [produto, outro]) {
     p.midias = [];
     for (const v of p.variantes) v.midiaPrincipalId = null;

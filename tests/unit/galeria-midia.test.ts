@@ -15,7 +15,6 @@ process.env.VITE_API_URL = "http://api.ficticia.invalid/api/v1";
 
 const { ApiError } = await import("@/types/api");
 const { handleMockRequest } = await import("@/services/mock/mock-transport");
-const { db } = await import("@/services/mock/db");
 const armazenamento = await import("@/services/mock/armazenamento-midia.mock");
 const { reiniciarGaleriaMock } = await import("@/services/mock/galeria.mock");
 const envio = await import("@/services/midia/envio-midia");
@@ -23,6 +22,7 @@ const { galeriaApi } = await import("@/services/api/galeria.api");
 const { lerRetryAfter } = await import("@/services/api/client");
 const { salvarSessao, limparSessao } = await import("@/services/auth/token-storage");
 const { galeriaEfetiva } = await import("@/utils/galeria");
+const { isolarMockDb, produtoDoSeed } = await import("./apoio/mock-db");
 type ApiGaleriaEnvio = import("@/services/midia/envio-midia").ApiGaleriaEnvio;
 type DependenciasEnvio = import("@/services/midia/envio-midia").DependenciasEnvio;
 type Produto = import("@/types/produto").Produto;
@@ -77,13 +77,18 @@ const arquivo = (nome: string, tipo: string, tamanho = 1024) =>
 const jpg = (n = 1, tamanho = 1024) => arquivo(`foto-${n}.jpg`, "image/jpeg", tamanho);
 const mp4 = (tamanho = 2048) => arquivo("video.mp4", "video/mp4", tamanho);
 
+// Fase 8.3.1 — o banco da Mock API é da suíte inteira: este arquivo o devolve como encontrou.
+isolarMockDb();
+
 let produto: Produto;
 beforeEach(() => {
   relogio = 1_800_000_000_000;
   armazenamento.reiniciarArmazenamentoMock();
   armazenamento.definirRelogioMidiaMock(() => relogio);
   reiniciarGaleriaMock();
-  produto = db.produtos[0]!;
+  // Fase 8.3.1 — pelo id fixo do seed (nunca `db.produtos[0]`: outro arquivo pode ter cadastrado produtos antes).
+  // Duas cores no mínimo: os testes 14 e 15 usam a segunda.
+  produto = produtoDoSeed("prd_001", 2);
   produto.midias = [];
   for (const v of produto.variantes) v.midiaPrincipalId = null;
 });

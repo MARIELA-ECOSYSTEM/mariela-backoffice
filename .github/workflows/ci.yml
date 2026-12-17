@@ -30,12 +30,8 @@ jobs:
     name: TypeScript, lint, testes unitários e build
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # Mesmas variáveis PÚBLICAS do `release.yml` (não são segredo). Exigidas pelo plugin de validação do
-    # `vite.config.ts` e por `src/services/api/client.ts`, que recusam Mock API em modo produção. O build apenas
-    # embute a URL no bundle — nenhuma etapa deste job faz requisição a ela.
-    env:
-      VITE_USE_MOCK_API: "false"
-      VITE_API_URL: https://mariela-backend.onrender.com/api/v1
+    # Fase 8.3.1 — sem `VITE_*` no nível do job: a URL pública do backend de produção fica SÓ no passo de build (o único
+    # que precisa dela); o passo dos testes unitários recebe a configuração fictícia explícita.
     steps:
       - name: Checkout do código
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,8 +60,14 @@ jobs:
 
       # Etapa 5.9.2 — além da saída normal no log, o Bun grava um JUnit XML (o único relatório legível por máquina que
       # o `bun test` oferece). O código de saída continua sendo o do `bun test`: falha reprova o job como antes.
+      # Fase 8.3.1 — configuração de TESTE explícita: API fictícia (`.invalid`, RFC 2606, nunca resolve) e API "real"
+      # selecionada (`VITE_USE_MOCK_API=false`), a mesma que `tests/unit/apoio/ambiente.ts` (preload) fixa para a suíte.
+      # O preload também recusa e reprova qualquer tentativa de rede (fetch/WebSocket). Nenhum segredo é usado.
       - name: Testes unitários (idempotência, reconciliação, efeitos posteriores)
         id: testes
+        env:
+          VITE_USE_MOCK_API: "false"
+          VITE_API_URL: http://api.ficticia.invalid/api/v1
         run: bun test tests/unit --reporter=junit --reporter-outfile="$RUNNER_TEMP/bun-testes-unitarios.xml"
 
       # Resumo no Job Summary (equivalente ao "Vitest Test Report" do PDV). Roda também quando os testes falham
@@ -77,7 +79,13 @@ jobs:
           RESULTADO_TESTES: ${{ steps.testes.outcome }}
         run: node scripts/ci/resumo-testes-unitarios.mjs "$RUNNER_TEMP/bun-testes-unitarios.xml" tests/unit
 
+      # Mesmas variáveis PÚBLICAS do `release.yml` (não são segredo). Exigidas pelo plugin de validação do
+      # `vite.config.ts` e por `src/services/api/client.ts`, que recusam Mock API em modo produção. O build apenas
+      # embute a URL no bundle — não faz requisição a ela.
       - name: Build de produção do frontend
+        env:
+          VITE_USE_MOCK_API: "false"
+          VITE_API_URL: https://mariela-backend.onrender.com/api/v1
         run: bun run build
 
       # Fase 8.2 (SEG-01) — audit COMPLETO, sem nenhuma exceção (mesma política do Backend): qualquer advisory, de

@@ -22,6 +22,11 @@ import {
   textoBuscaFormas,
   vendaTemForma,
 } from "@/utils/formas-venda";
+import { isolarMockDb } from "./apoio/mock-db";
+
+// Fase 8.3.1 — este arquivo cadastra produtos (sem variantes, como o backend) e movimenta estoque no banco da Mock
+// API, que é da suíte inteira; ao terminar, devolve-o exatamente como o encontrou (ver tests/unit/apoio/mock-db.ts).
+isolarMockDb();
 
 type Metodo = "GET" | "POST" | "DELETE";
 

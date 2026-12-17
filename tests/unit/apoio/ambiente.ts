@@ -16,16 +16,59 @@
  *   respostas instalam o próprio `fetch` falso e, ao terminar, voltam para este (que continua recusando).
  * Não altera o build: só o processo do `bun test`.
  */
+import { afterEach } from "bun:test";
+
 export const BASE_API_TESTE = "http://api.ficticia.invalid/api/v1";
 
 process.env.VITE_USE_MOCK_API = "false";
 process.env.VITE_API_URL = BASE_API_TESTE;
 
-globalThis.fetch = ((entrada: string | URL | Request) => {
+/**
+ * Fase 8.3.1 — além de BLOQUEAR, DETECTA: cada tentativa de rede fica registrada (só origem e caminho — nunca a query
+ * string, onde estaria uma assinatura) e o teste em que ela ocorreu REPROVA, mesmo que o código testado tenha
+ * capturado o erro e seguido adiante. Os fetch falsos instalados pelos próprios testes não passam por aqui.
+ */
+export const tentativasDeRede: string[] = [];
+
+function registrarTentativa(meio: string, entrada: string): string {
+  let alvo = entrada;
+  try {
+    const url = new URL(entrada, "http://origem-relativa.invalid");
+    alvo = `${url.origin}${url.pathname}`;
+  } catch {
+    alvo = "(URL ilegível)";
+  }
+  tentativasDeRede.push(`${meio} ${alvo}`);
+  return alvo;
+}
+
+/** O `fetch` que fica valendo na suíte: recusa e registra. */
+export const fetchBloqueado = ((entrada: string | URL | Request) => {
   const url = entrada instanceof Request ? entrada.url : String(entrada);
+  const alvo = registrarTentativa("fetch", url);
   return Promise.reject(
     new Error(
-      `Teste unitário tentou acessar a rede (${url}). Instale um fetch falso no próprio teste.`,
+      `Teste unitário tentou acessar a rede (${alvo}). Instale um fetch falso no próprio teste.`,
     ),
   );
 }) as typeof fetch;
+
+globalThis.fetch = fetchBloqueado;
+
+/** WebSocket também é rede: a construção falha na hora e é registrada. */
+class WebSocketBloqueado {
+  constructor(url: string | URL) {
+    const alvo = registrarTentativa("websocket", String(url));
+    throw new Error(`Teste unitário tentou abrir um WebSocket (${alvo}).`);
+  }
+}
+globalThis.WebSocket = WebSocketBloqueado as unknown as typeof WebSocket;
+
+// Hook GLOBAL (o preload vale para todos os arquivos): ao fim de cada teste, qualquer tentativa reprova ESSE teste.
+afterEach(() => {
+  if (tentativasDeRede.length === 0) return;
+  const tentativas = tentativasDeRede.splice(0);
+  throw new Error(
+    `Tentativa de acesso à rede durante o teste unitário (bloqueada): ${tentativas.join("; ")}`,
+  );
+});
