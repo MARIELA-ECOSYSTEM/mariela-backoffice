@@ -3,7 +3,7 @@
 
 use crate::build_ambiente::{
     arquivos_automaticos_presentes, configuracao_efetiva, mesclar, origem_exata_do_r2,
-    porta_do_backend_local, verificar, verificar_variantes,
+    porta_do_backend_local, verificar, verificar_csp, verificar_variantes,
 };
 use crate::identidades::{HOMOLOGACAO, ISOLADO, OFICIAL};
 use serde_json::{json, Value};
@@ -193,7 +193,13 @@ fn homologacao_compila_em_release_e_debug_com_feature_e_configuracao() {
 
 #[test]
 fn sem_a_feature_de_homologacao_as_regras_antigas_nao_mudam() {
-    assert_eq!(verificar_variantes(false, false, false, &oficial()), Ok(()));
+    // Fase 8.5 (B-12) — as regras de IDENTIDADE não mudam; o build oficial de RELEASE passou a exigir também a origem
+    // exata do R2 da configuração de produção (`csp_*` abaixo), por isso usa `oficial_de_release()`.
+    assert_eq!(
+        verificar_variantes(false, false, false, &oficial_de_release()),
+        Ok(())
+    );
+    assert_eq!(verificar_variantes(false, false, true, &oficial()), Ok(()));
     assert_eq!(verificar_variantes(true, false, true, &isolada()), Ok(()));
     assert!(verificar_variantes(true, false, false, &isolada()).is_err());
 }
@@ -421,4 +427,139 @@ fn identidade_de_homologacao_e_distinta() {
 #[test]
 fn tauri_config_invalido_falha() {
     assert!(configuracao_efetiva(&ler("tauri.conf.json"), Some("{nao json")).is_err());
+}
+
+// ─── Fase 8.5 (B-12): CSP sem curingas; R2 só pela origem exata, injetada no release ─────────────────────────────
+
+/// Origem FICTÍCIA no formato exato do bucket (nunca a real).
+const R2_FICTICIO: &str =
+    "https://mariela-midia.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com";
+
+/// Oficial + a configuração de produção do release (`scripts/release/csp-producao.mjs`), com a origem fictícia.
+fn oficial_de_release() -> Value {
+    let connect = oficial()["app"]["security"]["csp"]["connect-src"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let patch = json!({ "app": { "security": { "csp": {
+        "connect-src": format!("{connect} {R2_FICTICIO}")
+    } } } });
+    configuracao_efetiva(&ler("tauri.conf.json"), Some(&patch.to_string())).unwrap()
+}
+
+fn com_diretiva(mut efetiva: Value, diretiva: &str, valor: &str) -> Value {
+    efetiva["app"]["security"]["csp"][diretiva] = json!(valor);
+    efetiva
+}
+
+#[test]
+fn csp_versionada_nao_tem_curinga_esquema_generico_nem_r2() {
+    let csp = oficial()["app"]["security"]["csp"].clone();
+    let texto = csp.to_string();
+    assert!(!texto.contains('*'), "{texto}");
+    assert!(!texto.contains("r2.cloudflarestorage.com"), "{texto}");
+    for diretiva in csp.as_object().unwrap().values() {
+        for fonte in diretiva.as_str().unwrap().split_whitespace() {
+            assert!(!["https:", "http:", "data:"].contains(&fonte), "{fonte}");
+        }
+    }
+    assert_eq!(
+        csp["img-src"],
+        json!("'self' https://media.mariela.app blob:")
+    );
+    assert_eq!(
+        csp["connect-src"],
+        json!("'self' ipc: http://ipc.localhost https://mariela-backend.onrender.com https://api.github.com")
+    );
+}
+
+#[test]
+fn build_oficial_de_release_exige_a_origem_exata_do_r2_da_configuracao_de_producao() {
+    // Debug (`cargo check/test`, CI): a CSP versionada basta.
+    assert_eq!(verificar_variantes(false, false, true, &oficial()), Ok(()));
+    // Release SEM a configuração de produção: recusado (o instalador ficaria sem o upload da galeria).
+    let erro = verificar_variantes(false, false, false, &oficial()).unwrap_err();
+    assert!(erro.contains("R2"), "{erro}");
+    // Release COM a configuração de produção: aceito.
+    assert_eq!(
+        verificar_variantes(false, false, false, &oficial_de_release()),
+        Ok(())
+    );
+}
+
+#[test]
+fn csp_recusa_curingas_esquemas_genericos_e_blob_fora_de_imagem_e_midia() {
+    for (diretiva, valor) in [
+        ("connect-src", "'self' https://*.r2.cloudflarestorage.com"),
+        ("connect-src", "'self' *"),
+        ("connect-src", "'self' https:"),
+        ("connect-src", "'self' blob:"),
+        ("connect-src", "'self' wss:"),
+        ("img-src", "'self' https:"),
+        ("img-src", "'self' data:"),
+        ("img-src", "'self' https://*.mariela.app"),
+        ("media-src", "'self' http:"),
+        ("script-src", "'self' blob:"),
+        ("default-src", "*"),
+    ] {
+        let efetiva = com_diretiva(oficial(), diretiva, valor);
+        assert!(
+            verificar_csp(false, &efetiva).is_err(),
+            "{diretiva} = {valor} deveria ser recusado"
+        );
+    }
+}
+
+#[test]
+fn csp_aceita_r2_so_pela_origem_exata_so_no_connect_src_e_no_maximo_uma() {
+    assert_eq!(verificar_csp(true, &oficial_de_release()), Ok(()));
+    // Origem exata fora do connect-src (ex.: img-src): recusada.
+    let em_imagem = com_diretiva(oficial(), "img-src", &format!("'self' {R2_FICTICIO}"));
+    assert!(verificar_csp(false, &em_imagem).is_err());
+    // Duas origens de bucket: recusado.
+    let connect = oficial_de_release()["app"]["security"]["csp"]["connect-src"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let duas = com_diretiva(
+        oficial(),
+        "connect-src",
+        &format!("{connect} https://outro-bucket.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com"),
+    );
+    assert!(verificar_csp(false, &duas).is_err());
+    // Formas malformadas do R2 (sem bucket, com porta, http): recusadas.
+    for fonte in [
+        "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+        "https://mariela-midia.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com:443",
+        "http://mariela-midia.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+    ] {
+        let efetiva = com_diretiva(oficial(), "connect-src", &format!("'self' {fonte}"));
+        assert!(verificar_csp(false, &efetiva).is_err(), "{fonte}");
+    }
+}
+
+#[test]
+fn csp_e_obrigatoria() {
+    let mut sem = oficial();
+    sem["app"]["security"]["csp"] = Value::Null;
+    assert!(verificar_csp(false, &sem).is_err());
+}
+
+#[test]
+fn isolado_e_homologacao_continuam_validos_com_a_nova_trava_de_csp() {
+    assert_eq!(verificar_variantes(true, false, true, &isolada()), Ok(()));
+    for depuracao in [true, false] {
+        assert_eq!(
+            verificar_variantes(false, true, depuracao, &homologacao()),
+            Ok(())
+        );
+    }
+    // Homologação com o R2 exato (`--r2-origem`, Fase 7.6.2): continua aceita.
+    let mut com_r2 = homologacao();
+    let connect = com_r2["app"]["security"]["csp"]["connect-src"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    com_r2["app"]["security"]["csp"]["connect-src"] = json!(format!("{connect} {R2_FICTICIO}"));
+    assert_eq!(verificar_variantes(false, true, false, &com_r2), Ok(()));
 }

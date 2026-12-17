@@ -203,25 +203,109 @@ fn fontes_connect_src(efetiva: &Value) -> Option<Vec<String>> {
     Some(fontes)
 }
 
+/// Fase 8.5 (B-12) — esquemas GENÉRICOS que liberariam qualquer host: proibidos em todas as diretivas.
+const ESQUEMAS_GENERICOS: [&str; 6] = ["https:", "http:", "data:", "ws:", "wss:", "filesystem:"];
+
+/// Fontes de uma diretiva da CSP (string separada por espaços ou lista, como no Tauri).
+fn fontes_da_diretiva(valor: &Value) -> Option<Vec<String>> {
+    match valor {
+        Value::String(s) => Some(s.split_whitespace().map(str::to_owned).collect()),
+        Value::Array(lista) => lista
+            .iter()
+            .map(|v| v.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>(),
+        _ => None,
+    }
+}
+
+/// Fase 8.5 (B-12) — regras da CSP EFETIVA, válidas nas três variantes:
+/// - a CSP é obrigatória (objeto com diretivas);
+/// - nenhuma fonte com curinga (`*`) nem esquema genérico (`https:`, `http:`, `data:`…) em nenhuma diretiva;
+/// - `blob:` só em `img-src`/`media-src` (pré-visualização local das fotos e do vídeo);
+/// - R2 só pela origem EXATA do bucket ([`origem_exata_do_r2`]), só no `connect-src` e no máximo UMA;
+/// - `exige_r2` (build OFICIAL de release, o instalador): exatamente UMA origem exata do bucket — ela vem da
+///   configuração de produção do release (`--config`), nunca do `tauri.conf.json` versionado. Sem ela, o upload da
+///   galeria ficaria bloqueado no app instalado: o build falha fechado.
+pub fn verificar_csp(exige_r2: bool, efetiva: &Value) -> Result<(), String> {
+    let csp = efetiva
+        .get("app")
+        .and_then(|a| a.get("security"))
+        .and_then(|s| s.get("csp"))
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            "a CSP (`app.security.csp`) é obrigatória e precisa listar as diretivas".to_string()
+        })?;
+    let mut origens_r2 = 0;
+    for (diretiva, valor) in csp {
+        let fontes = fontes_da_diretiva(valor).ok_or_else(|| {
+            format!("CSP: a diretiva `{diretiva}` não é texto nem lista de textos")
+        })?;
+        for fonte in &fontes {
+            if fonte.contains('*') {
+                return Err(format!("CSP: curinga proibido em `{diretiva}`: `{fonte}`"));
+            }
+            if ESQUEMAS_GENERICOS.contains(&fonte.as_str()) {
+                return Err(format!(
+                    "CSP: esquema genérico proibido em `{diretiva}`: `{fonte}` (libere só origens exatas)"
+                ));
+            }
+            if fonte == "blob:" && diretiva != "img-src" && diretiva != "media-src" {
+                return Err(format!(
+                    "CSP: `blob:` só é aceito em img-src e media-src (achado em `{diretiva}`)"
+                ));
+            }
+            if fonte.contains("r2.cloudflarestorage.com") {
+                if diretiva != "connect-src" || !origem_exata_do_r2(fonte) {
+                    return Err(format!(
+                        "CSP: o R2 só pode aparecer no `connect-src`, pela origem EXATA do bucket \
+                         (https://<bucket>.<conta>.r2.cloudflarestorage.com); achado em `{diretiva}`"
+                    ));
+                }
+                origens_r2 += 1;
+            }
+        }
+    }
+    if origens_r2 > 1 {
+        return Err("CSP: no máximo UMA origem de bucket do R2 no `connect-src`".into());
+    }
+    if exige_r2 && origens_r2 != 1 {
+        return Err(
+            "CSP do build oficial de release sem a origem EXATA do bucket do R2 no `connect-src`: use a \
+             configuração de produção do release (`--config src-tauri/tauri.csp-producao.json`, gerada por \
+             `scripts/release/csp-producao.mjs`)"
+                .into(),
+        );
+    }
+    Ok(())
+}
+
 /// Fase 7.6.1 — regras de build com as TRÊS variantes. `homologacao` = feature `ambiente-homologacao`. Sem ela, as
-/// regras são exatamente as de [`verificar`] (oficial e isolado não mudam).
+/// regras de identidade são exatamente as de [`verificar`] (oficial e isolado não mudam). Fase 8.5 (B-12): as três
+/// variantes passam também por [`verificar_csp`].
 pub fn verificar_variantes(
     isolado: bool,
     homologacao: bool,
     depuracao: bool,
     efetiva: &Value,
 ) -> Result<(), String> {
-    use crate::identidades::HOMOLOGACAO;
-
     if isolado && homologacao {
         return Err(
             "as features `ambiente-isolado` e `ambiente-homologacao` são mutuamente exclusivas"
                 .into(),
         );
     }
-    if !homologacao {
-        return verificar(isolado, depuracao, efetiva);
+    if homologacao {
+        verificar_homologacao(efetiva)?;
+    } else {
+        verificar(isolado, depuracao, efetiva)?;
     }
+    let oficial_de_release = !isolado && !homologacao && !depuracao;
+    verificar_csp(oficial_de_release, efetiva)
+}
+
+/// Fase 7.6.1 — regras exclusivas da homologação (identidade, instalador, janelas e `connect-src`).
+fn verificar_homologacao(efetiva: &Value) -> Result<(), String> {
+    use crate::identidades::HOMOLOGACAO;
 
     let identifier = efetiva
         .get("identifier")

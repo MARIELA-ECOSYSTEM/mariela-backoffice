@@ -28,10 +28,6 @@ dist-ssr
 .env.*
 !.env.example
 
-# Evidências/saídas geradas pelos scripts E2E (e2e/*.mjs) — não versionar
-e2e/.evidencias/
-e2e/.resultado-parcial.json
-
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -42,3 +38,6 @@ e2e/.resultado-parcial.json
 *.njsproj
 *.sln
 *.sw?
+
+# Fase 8.5 (B-12) — CSP de produção TEMPORÁRIA do job de release (origem do R2 vem de secret).
+src-tauri/tauri.csp-producao.json

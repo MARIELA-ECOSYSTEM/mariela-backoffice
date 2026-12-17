@@ -25,6 +25,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { chromium } from "playwright";
+import { overlayCspProducao } from "../../scripts/release/csp-producao.mjs";
 
 const RAIZ = process.cwd();
 const DIST = path.join(RAIZ, "dist", "client");
@@ -35,9 +36,26 @@ const API = `https://${API_HOST}/api/v1`;
 
 // ─── CSP efetiva (como o Tauri a monta) ────────────────────────────────────────────────────────────────────────────
 
-const conf = JSON.parse(fs.readFileSync(path.join(RAIZ, "src-tauri", "tauri.conf.json"), "utf8"));
-const CSP_CONFIG = conf.app.security.csp;
-assert.equal(typeof CSP_CONFIG, "object", "app.security.csp deveria estar configurada (não null)");
+const TEXTO_CONF = fs.readFileSync(path.join(RAIZ, "src-tauri", "tauri.conf.json"), "utf8");
+const conf = JSON.parse(TEXTO_CONF);
+assert.equal(
+  typeof conf.app.security.csp,
+  "object",
+  "app.security.csp deveria estar configurada (não null)",
+);
+/**
+ * Fase 8.5 (B-12) — a CSP do INSTALADOR = a versionada + a configuração de produção do release
+ * (`scripts/release/csp-producao.mjs`), que libera no `connect-src` SOMENTE a origem exata do bucket. Aqui com uma
+ * origem FICTÍCIA no formato exato (a real vem de secret e nunca é usada em teste).
+ */
+const R2_BUCKET = "mariela-midia.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com";
+const R2_ORIGEM = `https://${R2_BUCKET}`;
+const overlay = overlayCspProducao(TEXTO_CONF, R2_ORIGEM);
+assert.deepEqual(overlay.problemas, [], "a configuração de produção do release deveria ser gerada");
+const CSP_CONFIG = {
+  ...conf.app.security.csp,
+  ...JSON.parse(overlay.conteudo).app.security.csp,
+};
 
 /**
  * Hashes dos `<script>` inline como o Tauri os calcula (`tauri-codegen` 2.7.4, `inject_script_hashes`): texto do
@@ -181,8 +199,8 @@ const VENDA = {
       codVariante: null,
       cor: null,
       tamanho: "M",
-      // Foto num host https externo, como as de mídia (R2_PUBLIC_BASE_URL) — permitido por `img-src https:`.
-      foto: "https://midia.ficticia.test/produtos/foto.png",
+      // Fase 8.5 (B-12) — foto no domínio público de mídia (R2_PUBLIC_BASE_URL), o ÚNICO host externo de `img-src`.
+      foto: "https://media.mariela.app/produtos/foto.png",
       quantidade: 1,
       precoOriginal: 100,
       precoPraticado: 100,
@@ -258,6 +276,9 @@ async function novaPagina({ tema } = {}) {
       // deixou sair (bloqueio de CSP acontece antes da rede).
       if (url.host === "media.mariela.app") {
         atendidas.push(`media.mariela.app ${url.pathname}`);
+        if (url.pathname.endsWith(".png")) {
+          return route.fulfill({ status: 200, contentType: "image/png", body: PNG_1PX });
+        }
         return route.fulfill({
           status: 200,
           contentType: "video/mp4",
@@ -330,10 +351,19 @@ describe("CSP — o app funciona sob a política (bundle de produção)", () => 
       /'sha256-[A-Za-z0-9+/=]{44}'/,
       "hashes dos scripts inline do index.html",
     );
+    // Fase 8.5 (B-12) — nenhum curinga em diretiva nenhuma; img-src só a origem de mídia; R2 só pela origem exata.
+    assert.doesNotMatch(cspEfetiva, /\*/, "nenhum curinga na CSP");
     assert.doesNotMatch(
       cspEfetiva,
-      /connect-src[^;]*\*(?!\.r2\.cloudflarestorage\.com)/,
-      "connect-src sem curinga amplo",
+      /(^|\s)https?:(;|\s|$)/,
+      "nenhum esquema genérico (https:/http:)",
+    );
+    const imgSrc = cspEfetiva.split("; ").find((d) => d.startsWith("img-src "));
+    assert.equal(imgSrc, "img-src 'self' https://media.mariela.app blob:");
+    const connectSrc = cspEfetiva.split("; ").find((d) => d.startsWith("connect-src "));
+    assert.equal(
+      connectSrc,
+      `connect-src 'self' ipc: http://ipc.localhost https://${API_HOST} https://api.github.com ${R2_ORIGEM}`,
     );
     // Fase 22.8.9.9.4 (M3) / 22.8.9.9.6 (M4) — `blob:` SÓ em img-src e media-src (pré-visualização local das fotos e do
     // vídeo escolhido, e leitura da duração), em nenhuma outra diretiva.
@@ -498,7 +528,7 @@ describe("CSP — o app funciona sob a política (bundle de produção)", () => 
         `${erro.message}\nestado: ${JSON.stringify(estado)}\natendidas: ${JSON.stringify(s.atendidas)}\nerros: ${JSON.stringify(s.errosDePagina)}`,
       );
     }
-    const foto = s.pagina.locator('img[src^="https://midia.ficticia.test/"]');
+    const foto = s.pagina.locator('img[src^="https://media.mariela.app/"]');
     await foto.waitFor();
     assert.ok(
       await foto.evaluate((img) => img.complete && img.naturalWidth > 0),
@@ -516,7 +546,7 @@ describe("CSP — o app funciona sob a política (bundle de produção)", () => 
     await s.encerrar();
   });
 
-  test("connect-src permite exatamente API (https), GitHub Releases e upload R2", async () => {
+  test("connect-src permite exatamente API (https), GitHub Releases e upload ao bucket EXATO do R2", async () => {
     const s = await novaPagina();
     await s.pagina.goto(`${BASE}/login`);
     await s.pagina.getByText("Entrar no Backoffice").waitFor({ timeout: 30_000 });
@@ -536,7 +566,7 @@ describe("CSP — o app funciona sob a política (bundle de produção)", () => 
       [
         `https://${API_HOST}/api/v1/health-ficticio`,
         "https://api.github.com/repos/x/y/releases/latest",
-        "https://conta.r2.cloudflarestorage.com/bucket/obj?X-Amz-Signature=ficticia",
+        `${R2_ORIGEM}/products/p1/obj?X-Amz-Signature=ficticia`,
       ],
     );
     for (const [url, status] of Object.entries(resultados))
@@ -678,6 +708,50 @@ describe("CSP — bloqueios (testes negativos controlados, sem rede)", () => {
         el.rel = "stylesheet";
         el.href = "https://fonts.googleapis.com/css2?family=Inter";
         document.head.appendChild(el);
+      },
+    ],
+    // Fase 8.5 (B-12) — sem o curinga do R2 nem `img-src https:`.
+    [
+      "upload para OUTRO bucket do R2 (mesma conta)",
+      "connect-src",
+      () =>
+        fetch(
+          "https://outro-bucket.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/x?X-Amz-Signature=f",
+          { method: "PUT", body: "x" },
+        ).then(
+          () => "ok",
+          (e) => String(e).slice(0, 40),
+        ),
+    ],
+    [
+      "endpoint da conta do R2 sem bucket (path-style)",
+      "connect-src",
+      () =>
+        fetch("https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/bucket/x", {
+          method: "PUT",
+          body: "x",
+        }).then(
+          () => "ok",
+          (e) => String(e).slice(0, 40),
+        ),
+    ],
+    [
+      "imagem de outro domínio HTTPS",
+      "img-src",
+      () => {
+        const el = new Image();
+        el.src = "https://imagens.outro-dominio.invalid/x.png";
+        document.body.appendChild(el);
+      },
+    ],
+    [
+      "imagem lida direto do endpoint S3 do bucket (fora do domínio público de mídia)",
+      "img-src",
+      () => {
+        const el = new Image();
+        el.src =
+          "https://mariela-midia.0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com/x.png";
+        document.body.appendChild(el);
       },
     ],
     [

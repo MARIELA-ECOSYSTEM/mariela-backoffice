@@ -159,13 +159,21 @@ jobs:
             echo "${DELIM}"
           } >> "$GITHUB_OUTPUT"
 
+      # Fase 8.5 (B-12) — a CSP versionada não libera nenhum R2. Este arquivo TEMPORÁRIO (ignorado pelo Git, removido
+      # no passo `if: always()` abaixo) libera no `connect-src` SOMENTE a origem EXATA do bucket (secret, nunca
+      # exibido). O `build.rs` recusa o build oficial de release sem ela.
+      - name: Criar a CSP de produção temporária (origem exata do bucket do R2)
+        env:
+          R2_ORIGEM_UPLOAD: ${{ secrets.BACKOFFICE_R2_ORIGEM_UPLOAD }}
+        run: node scripts/release/csp-producao.mjs
+
       - name: Build e release em rascunho (Tauri)
         uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          # Só o instalador NSIS (`-setup.exe`) — o único formato oficial.
-          args: --bundles nsis
+          # Só o instalador NSIS (`-setup.exe`) — o único formato oficial. `--config`: CSP de produção (Fase 8.5).
+          args: --bundles nsis --config src-tauri/tauri.csp-producao.json
           tagName: ${{ github.ref_name }}
           releaseName: "MARIELA Backoffice ${{ github.ref_name }}"
           releaseBody: ${{ steps.notas.outputs.corpo }}
@@ -174,3 +182,8 @@ jobs:
           # Rascunho: a release só é anunciada depois da revisão final (publicação manual).
           releaseDraft: true
           prerelease: false
+
+      - name: Remover a CSP de produção temporária
+        if: always()
+        shell: bash
+        run: rm -f src-tauri/tauri.csp-producao.json

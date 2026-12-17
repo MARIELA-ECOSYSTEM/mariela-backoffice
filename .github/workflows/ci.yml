@@ -199,7 +199,9 @@ jobs:
       # Fase 22.8.9.9.7 — Content Security Policy do app desktop, no BUNDLE DE PRODUÇÃO. O próprio teste gera o bundle
       # com `bun --no-env-file run build:desktop` (o MESMO comando do `beforeBuildCommand` do Tauri; é o único build deste
       # job — o `bun run build` do job `validacao` é outro alvo e roda noutra máquina, não há artefato a reaproveitar),
-      # lê a CSP de `src-tauri/tauri.conf.json`, injeta-a como o Tauri (meta + hashes dos scripts inline), serve
+      # lê a CSP de `src-tauri/tauri.conf.json` + a configuração de produção do release (Fase 8.5, B-12: a origem EXATA
+      # do bucket do R2, aqui FICTÍCIA, gerada por `scripts/release/csp-producao.mjs`), injeta-a como o Tauri (meta +
+      # hashes dos scripts inline), serve
       # `dist/client` em 127.0.0.1 e verifica no Chrome: diretivas esperadas, `blob:` só em img-src/media-src,
       # media-src restrito a `https://media.mariela.app`, zero violações nos recursos permitidos e bloqueio dos não
       # autorizados. API, GitHub, R2 e mídia são atendidos por respostas falsas via `page.route`; qualquer outra
@@ -210,6 +212,13 @@ jobs:
         env:
           CSP_PORT: "5319"
         run: node --test --test-concurrency=1 tests/ui/csp.ui.mjs
+
+      # Fase 8.5 (E-02) — o bundle de produção desktop gerado no passo anterior (`dist/client`) não pode conter a Mock
+      # API nem os dados/fotos fictícios. Marcadores derivados dos próprios dados fictícios (só os exclusivos do mock)
+      # + os nomes das fotos fictícias (`src/assets/produtos`).
+      - name: Bundle de produção desktop sem mock nem dados fictícios
+        if: ${{ !cancelled() }}
+        run: node scripts/ci/verificar-bundle-sem-mock.mjs dist/client
 
   # Fase 8.2 (CI-02) — crate Tauri no Windows, o único alvo do app (instalador NSIS): o código `cfg(windows)` (Credential
   # Manager, mutex, manifesto dos testes de ACL) só compila e é testado aqui. Perfil de depuração: o Tauri usa a `devUrl`

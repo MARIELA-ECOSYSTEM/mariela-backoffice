@@ -111,7 +111,22 @@ describe("instalador único (NSIS) — Fase 22.8.9.9.23", () => {
     const tauri = workflow.jobs.publicar.steps.find((p) =>
       p.uses?.startsWith("tauri-apps/tauri-action@"),
     );
-    expect(tauri?.with?.args).toBe("--bundles nsis");
+    // Fase 8.5 (B-12) — + `--config` com a CSP de produção (origem exata do R2); o pacote continua só NSIS.
+    expect(tauri?.with?.args).toBe("--bundles nsis --config src-tauri/tauri.csp-producao.json");
+  });
+
+  test("release.yml (Fase 8.5, B-12): CSP de produção gerada do secret antes do build e removida sempre", () => {
+    const passos = workflow.jobs.publicar.steps;
+    const iGerar = passos.findIndex((p) => p.run === "node scripts/release/csp-producao.mjs");
+    const iBuild = passos.findIndex((p) => p.uses?.startsWith("tauri-apps/tauri-action@"));
+    expect(iGerar).toBeGreaterThan(-1);
+    expect(iGerar).toBeLessThan(iBuild);
+    expect(passos[iGerar].env).toEqual({
+      R2_ORIGEM_UPLOAD: "${{ secrets.BACKOFFICE_R2_ORIGEM_UPLOAD }}",
+    });
+    const remover = passos.find((p) => p.run === "rm -f src-tauri/tauri.csp-producao.json");
+    expect(remover?.if).toBe("always()");
+    expect(ler(".gitignore")).toContain("src-tauri/tauri.csp-producao.json");
   });
 
   test("o aviso de nova versão do app aponta para o `-setup.exe`", () => {

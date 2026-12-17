@@ -1,5 +1,4 @@
 import { ApiError, type ApiResponse, type QueryParams } from "@/types/api";
-import { handleMockRequest } from "@/services/mock/mock-transport";
 import {
   limparSessao,
   obterExpiraEm,
@@ -334,8 +333,19 @@ async function executarRenovacao(geracao: number): Promise<ResultadoRenovacao> {
   }
 }
 
+/**
+ * Fase 8.5 (E-02) — a Mock API (transporte, banco em memória, seeds e fotos fictícias) é carregada por import DINÂMICO
+ * e só fora do build de produção. `!import.meta.env.PROD` vem PRIMEIRO: é um literal no build de produção, então o
+ * ramo e o chunk do mock são eliminados do pacote — mesmo padrão de `services/midia/dependencias-envio.ts`
+ * (Fase 22.8.9.9.3). Produção + Mock API já é recusado na carga deste módulo (`validarConfiguracaoDeAmbiente`).
+ * Verificado no CI por `scripts/ci/verificar-bundle-sem-mock.mjs`.
+ */
 async function executarComTransporte<T>(apiRequest: ApiRequest): Promise<ApiResponse<T>> {
-  return USE_MOCK_API ? await handleMockRequest<T>(apiRequest) : await httpRequest<T>(apiRequest);
+  if (!import.meta.env.PROD && USE_MOCK_API) {
+    const { handleMockRequest } = await import("@/services/mock/mock-transport");
+    return handleMockRequest<T>(apiRequest);
+  }
+  return httpRequest<T>(apiRequest);
 }
 
 /**
