@@ -23,12 +23,33 @@ import {
 } from "./caixas.lancamentos";
 import { ApiError } from "@/types/api";
 import {
+  calcularFacetasApi,
+  filtrarPorSelecao,
+  lerSelecaoDaQuery,
+  valoresUnicos,
+  type FacetaServidor,
+} from "@/lib/filtros/facetas-servidor";
+import {
+  CONSUMIDOR_FINAL,
+  FACETAS_VENDA,
+  vendaCorresponde,
+  vendaCorrespondeBusca,
+} from "@/utils/vendas-filtros";
+import {
+  FAIXAS_VALOR_VENDA,
+  OPCOES_PERIODO_VENDA,
+  ordenarVendas,
+  type OrdenacaoVenda,
+} from "@/utils/venda";
+import {
+  FORMAS_PAGAMENTO,
   ROTULO_FORMA,
   ehFormaRecebimento,
   exigeAdquirente,
   type FormaRecebimento,
 } from "@/utils/forma-pagamento";
 import {
+  STATUS_VENDA,
   type BaixaParcelaPayload,
   type CancelamentoPayload,
   type ItemDevolvido,
@@ -202,22 +223,96 @@ function estatisticas(vendas: VendaResumo[]): VendasEstatisticas {
   };
 }
 
+/** Valores possíveis de cada filtro (fixos como no backend; vendedor/cliente/caixa vêm das próprias vendas). */
+function valoresDaFaceta(id: string, vendas: VendaResumo[]): string[] {
+  switch (id) {
+    case FACETAS_VENDA.status:
+      return [...STATUS_VENDA];
+    case FACETAS_VENDA.periodo:
+      return OPCOES_PERIODO_VENDA.map((opcao) => opcao.valor);
+    case FACETAS_VENDA.vendedor:
+      return valoresUnicos(vendas.map((venda) => venda.vendedorId));
+    case FACETAS_VENDA.cliente:
+      return [
+        ...(vendas.some((venda) => venda.clienteId === null) ? [CONSUMIDOR_FINAL] : []),
+        ...valoresUnicos(vendas.map((venda) => venda.clienteId)),
+      ];
+    case FACETAS_VENDA.pagamento:
+      return [...FORMAS_PAGAMENTO];
+    case FACETAS_VENDA.caixa:
+      return valoresUnicos(vendas.map((venda) => venda.caixaCodigo));
+    case FACETAS_VENDA.valor:
+      return FAIXAS_VALOR_VENDA.map((faixa) => faixa.valor);
+    case FACETAS_VENDA.condicoes:
+      return ["promocao", "desconto", "cheio"];
+    case FACETAS_VENDA.financeiro:
+      return ["quitada", "pendente", "parcelada", "devolucao"];
+    default:
+      return [];
+  }
+}
+
 export function registerVendasMocks(): void {
   /** Estatísticas precisam ser registradas ANTES de /vendas/:id. */
   registerMock("GET", "/vendas/estatisticas", () => ({ data: estatisticas(db.vendas) }));
 
-  // Fase 8.3 (F-09/F-12) — como o backend (`GET /vendas` devolve o documento completo): cada venda da lista traz
-  // as linhas de pagamento e as parcelas do FIADO, de onde as telas derivam formas e parcelas.
-  registerMock("GET", "/vendas", () => ({
-    data: clonar(
-      db.vendas.map((resumo) => {
-        const detalhe = db.vendasDetalhes.find((item) => item.id === resumo.id);
-        return detalhe
-          ? { ...resumo, pagamentos: detalhe.pagamentos, parcelas: detalhe.parcelas }
-          : resumo;
-      }),
-    ),
-    meta: { total: db.vendas.length },
+  // Fase 8.6 (G-06) — como o backend: SEMPRE paginado e filtrado no servidor (`VendasRepository.listarComFacetas`).
+  // Cada venda traz as linhas de pagamento e as parcelas do FIADO (documento completo), de onde as telas derivam
+  // formas e parcelas; as contagens dos filtros (`facets`) valem para o conjunto completo da consulta, não a página.
+  registerMock("GET", "/vendas", ({ query }) => {
+    const agora = new Date();
+    const todas: VendaResumo[] = db.vendas.map((resumo) => {
+      const detalhe = db.vendasDetalhes.find((item) => item.id === resumo.id);
+      return detalhe
+        ? { ...resumo, pagamentos: detalhe.pagamentos, parcelas: detalhe.parcelas }
+        : resumo;
+    });
+    const buscadas = todas.filter((venda) =>
+      vendaCorrespondeBusca(venda, String(query["busca"] ?? "")),
+    );
+    const facetas: FacetaServidor<VendaResumo>[] = Object.values(FACETAS_VENDA).map((id) => ({
+      id,
+      valores: (itens) => valoresDaFaceta(id, itens),
+      corresponde: (venda, valor) => vendaCorresponde(id, venda, valor, agora),
+    }));
+    const selecao = lerSelecaoDaQuery(query, facetas);
+    const facets = calcularFacetasApi(buscadas, facetas, selecao);
+    const ordenarPor = ["data", "valor", "pendente"].includes(String(query["ordenarPor"]))
+      ? String(query["ordenarPor"])
+      : "data";
+    const ordem = query["ordem"] === "asc" ? "asc" : "desc";
+    const filtradas = ordenarVendas(
+      filtrarPorSelecao(buscadas, facetas, selecao),
+      `${ordenarPor}-${ordem}` as OrdenacaoVenda,
+    );
+    const limit = Math.min(100, Math.max(1, Number(query["limit"]) || 20));
+    const page = Math.max(1, Number(query["page"]) || 1);
+    return {
+      data: clonar(filtradas.slice((page - 1) * limit, page * limit)),
+      meta: {
+        total: filtradas.length,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(filtradas.length / limit)),
+      },
+      facets,
+    };
+  });
+
+  // Fase 8.6 — pendências de vendas. No mock o estoque volta e os efeitos do cancelamento terminam na mesma hora
+  // (`efeitosPosteriores: "concluidos"`), então não há pendência; as ações, como no backend, são idempotentes e
+  // devolvem a venda sem mudar nada quando não há o que fazer. Registradas ANTES de /vendas/:id.
+  registerMock("GET", "/vendas/restauracoes-estoque/pendentes", () => ({
+    data: { totalVendas: 0, vendasListadas: 0, itens: [] },
+  }));
+  registerMock("GET", "/vendas/efeitos-pendentes", () => ({
+    data: { totalVendas: 0, vendasListadas: 0, itens: [] },
+  }));
+  registerMock("POST", "/vendas/:id/restauracao-estoque/reconciliacao", ({ params }) => ({
+    data: clonar(encontrar(params["id"]!)),
+  }));
+  registerMock("POST", "/vendas/:id/efeitos-pendentes/conclusao", ({ params }) => ({
+    data: clonar(encontrar(params["id"]!)),
   }));
 
   registerMock("GET", "/vendas/:id", ({ params }) => ({ data: clonar(encontrar(params["id"]!)) }));

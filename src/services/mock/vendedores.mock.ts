@@ -4,7 +4,7 @@ import { vendasDoVendedor } from "./vendedores-vendas.seed";
 import { proximoCodigo } from "./sequencias";
 import { normalizarTelefone } from "@/utils/cliente";
 import { ApiError, type ApiFieldError } from "@/types/api";
-import type { Vendedor, VendedorPayload } from "@/types/vendedor";
+import { SENHA_VENDEDOR_MINIMA, type Vendedor, type VendedorPayload } from "@/types/vendedor";
 
 function texto(valor: unknown): string {
   return typeof valor === "string" ? valor.trim() : "";
@@ -45,8 +45,11 @@ function validarDados(body: unknown, exigirSenha: boolean) {
   if (!nome) errors.push({ field: "nome", message: "Nome é obrigatório." });
   if (!telefone) errors.push({ field: "telefone", message: "Telefone é obrigatório." });
   if (exigirSenha && !senha) errors.push({ field: "senha", message: "Senha é obrigatória." });
-  if (senha && senha.length < 6)
-    errors.push({ field: "senha", message: "A senha deve ter ao menos 6 caracteres." });
+  if (senha && senha.length < SENHA_VENDEDOR_MINIMA)
+    errors.push({
+      field: "senha",
+      message: `A senha deve ter ao menos ${SENHA_VENDEDOR_MINIMA} caracteres.`,
+    });
   if (errors.length) throw ApiError.validation("Dados inválidos.", errors);
 
   return {
@@ -131,9 +134,12 @@ export function registerVendedoresMocks(): void {
   registerMock("PATCH", "/vendedores/:id/senha", ({ params, body }) => {
     const vendedor = encontrar(params["id"]!);
     const senha = texto((body as { senha?: string } | null)?.senha);
-    if (senha.length < 6)
+    if (senha.length < SENHA_VENDEDOR_MINIMA)
       throw ApiError.validation("Dados inválidos.", [
-        { field: "senha", message: "A senha deve ter ao menos 6 caracteres." },
+        {
+          field: "senha",
+          message: `A senha deve ter ao menos ${SENHA_VENDEDOR_MINIMA} caracteres.`,
+        },
       ]);
     db.vendedoresSenhas[vendedor.id] = hashSimulado(senha);
     vendedor.atualizadoEm = agora();

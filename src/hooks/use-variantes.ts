@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { variantesApi } from "@/services/api/variantes.api";
 import { produtosKeys } from "./use-produtos";
 import { dashboardKeys } from "./use-dashboard";
-import type { AdicionarTamanhoRequest, CriarVarianteRequest } from "@/types/variante";
+import type { AdicionarTamanhosLoteRequest, CriarVarianteRequest } from "@/types/variante";
 
 function useInvalidar(produtoId: string) {
   const queryClient = useQueryClient();
@@ -39,11 +39,12 @@ export function useExcluirVariante(produtoId: string) {
   });
 }
 
-export function useAdicionarTamanho(produtoId: string) {
+/** Fase 8.6 (A-03) — lote atômico de tamanhos. */
+export function useAdicionarTamanhos(produtoId: string) {
   const invalidar = useInvalidar(produtoId);
   return useMutation({
-    mutationFn: (vars: { varianteId: string; payload: AdicionarTamanhoRequest }) =>
-      variantesApi.adicionarTamanho(produtoId, vars.varianteId, vars.payload),
+    mutationFn: (vars: { varianteId: string; payload: AdicionarTamanhosLoteRequest }) =>
+      variantesApi.adicionarTamanhos(produtoId, vars.varianteId, vars.payload),
     onSuccess: invalidar,
   });
 }

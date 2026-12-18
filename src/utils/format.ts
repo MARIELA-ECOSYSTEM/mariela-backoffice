@@ -44,13 +44,20 @@ export function formatarDataHora(iso: string | null | undefined): string {
   });
 }
 
+/**
+ * Iniciais para avatares (no máximo duas letras): a primeira letra do primeiro e do ÚLTIMO nome
+ * ("Maria da Silva" → "MS"). Fase 8.6 (D-08) — única implementação do Backoffice (antes havia duas, com regras
+ * diferentes: o cabeçalho e os rankings usavam os dois primeiros nomes, o card de pessoa o primeiro e o último).
+ */
 export function iniciais(texto: string): string {
-  return texto
-    .split(" ")
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((parte) => parte[0]?.toUpperCase() ?? "")
-    .join("");
+  const partes = texto
+    .trim()
+    .split(/\s+/)
+    .filter((parte) => parte.length > 0);
+  if (partes.length === 0) return "—";
+  const primeira = partes[0]![0] ?? "";
+  const ultima = partes.length > 1 ? (partes[partes.length - 1]![0] ?? "") : "";
+  return (primeira + ultima).toUpperCase();
 }
 
 /** Escolhe singular/plural de acordo com a quantidade informada. */

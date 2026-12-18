@@ -32,3 +32,11 @@ export interface AdicionarTamanhoRequest {
   tamanho: string;
   quantidade: number;
 }
+
+/** Fase 8.6 (A-03) — `POST /produtos/:id/variantes/:varianteId/tamanhos/lote`: todos entram, ou nenhum. */
+export interface AdicionarTamanhosLoteRequest {
+  tamanhos: AdicionarTamanhoRequest[];
+}
+
+/** Mesmo limite do backend (`LIMITE_TAMANHOS_POR_LOTE`). */
+export const LIMITE_TAMANHOS_POR_LOTE = 20;

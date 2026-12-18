@@ -430,11 +430,11 @@ function caixaComResumo() {
       },
     ],
     vendas: [],
-    recebimentos: [],
+    // Fase 8.6 (C-06/C-09) — contrato atual do detalhe: `fiado` no lugar do antigo `recebimentos` (sempre vazio).
+    fiado: { quantidadeVendas: 0, valorFinanciado: 0, saldoEmAberto: 0 },
     resumo: {
       valorAbertura: 100,
       totalVendas: 25,
-      recebimentos: 0,
       entradasManuais: 0,
       totalEntradas: 25,
       saidasManuais: 0,
@@ -680,7 +680,7 @@ function criarBackend() {
     if (metodo === "GET" && caminho === "/estoque/movimentacoes") return movimentacoes(route, url);
 
     // Vendas (F-09, F-10, F-12)
-    if (metodo === "GET" && caminho === "/vendas") return json(route, 200, { data: vendas });
+    if (metodo === "GET" && caminho === "/vendas") return listarVendas(route, url);
     if (metodo === "GET" && /^\/vendas\/[^/]+$/.test(caminho)) {
       const alvo = vendas.find((v) => v.id === id);
       return alvo
@@ -702,7 +702,6 @@ function criarBackend() {
         data: {
           entradasHoje: 25,
           saidasHoje: 12.34,
-          recebimentosHoje: 0,
           devolucoesHoje: 12.34,
           caixasFechados: 0,
           diferencaAcumulada: 0,
@@ -718,7 +717,78 @@ function criarBackend() {
     return json(route, 200, paginado([]));
   }
 
+  /**
+   * Fase 8.6 (G-06) — `GET /vendas` com o contrato PAGINADO do backend: a tela envia `page`/`limit` (sempre), `busca`,
+   * `ordenarPor`/`ordem` e as facetas em CSV. Aqui só `busca` e `pagamento` são aplicados, com a MESMA regra do backend
+   * (`vendas-filtros.util.ts`: qualquer linha de pagamento ou o FIADO = parcelas; busca sem acento por código, cliente,
+   * vendedor e rótulo/código das formas). A correção do filtro é testada no backend; aqui, o que a tela envia e mostra.
+   */
+  function listarVendas(route, url) {
+    const q = Object.fromEntries(url.searchParams);
+    consultasVendas.push(q);
+    const semAcento = (t) =>
+      String(t ?? "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase();
+    const temForma = (v, forma) =>
+      forma === "FIADO"
+        ? (v.parcelas ?? []).length > 0
+        : (v.pagamentos ?? []).some((p) => p.forma === forma);
+    const ROTULOS_FORMA = {
+      DINHEIRO: "Dinheiro",
+      PIX: "PIX",
+      CARTAO_DE_DEBITO: "Cartão de débito",
+      CARTAO_DE_CREDITO: "Cartão de crédito",
+      FIADO: "Fiado",
+    };
+    let lista = [...vendas];
+    const termo = semAcento(q.busca).trim();
+    if (termo) {
+      const formas = Object.entries(ROTULOS_FORMA)
+        .filter(
+          ([codigo, rotulo]) =>
+            semAcento(rotulo).includes(termo) || semAcento(codigo).includes(termo),
+        )
+        .map(([codigo]) => codigo);
+      lista = lista.filter(
+        (v) =>
+          [v.codigo, v.numero, v.clienteNome, v.vendedorNome].some((c) =>
+            semAcento(c).includes(termo),
+          ) || formas.some((f) => temForma(v, f)),
+      );
+    }
+    const pagamento = (q.pagamento ?? "").split(",").filter(Boolean);
+    if (pagamento.length > 0) lista = lista.filter((v) => pagamento.some((f) => temForma(v, f)));
+    const page = Number(q.page);
+    const limit = Number(q.limit);
+    if (!(page >= 1) || !(limit >= 1)) {
+      return json(route, 400, {
+        statusCode: 400,
+        code: "VALIDATION_ERROR",
+        message: "page/limit ausentes.",
+      });
+    }
+    return json(route, 200, {
+      data: lista.slice((page - 1) * limit, page * limit),
+      meta: {
+        total: lista.length,
+        page,
+        limit,
+        totalPages: Math.max(1, Math.ceil(lista.length / limit)),
+      },
+      facets: {
+        pagamento: Object.keys(ROTULOS_FORMA).map((valor) => ({
+          valor,
+          count: vendas.filter((v) => temForma(v, valor)).length,
+        })),
+      },
+    });
+  }
+  const consultasVendas = [];
+
   return {
+    consultasVendas,
     adquirentes,
     fornecedores,
     vendedores,
@@ -1323,6 +1393,16 @@ describe("F-09 — filtro e busca por todas as formas de pagamento", () => {
       // PIX: v1 (só PIX), v2 (Dinheiro+PIX) e v4 (PIX+FIADO) — a forma não precisa ser a "principal".
       await filtrarForma(s, "PIX");
       await esperarCodigos(s, ["VEN-9101", "VEN-9102", "VEN-9104"]);
+      // Fase 8.6 (G-06) — o filtro vai para o servidor, sempre com página e tamanho (nunca a lista completa).
+      assert.ok(s.backend.consultasVendas.length > 0);
+      assert.ok(
+        s.backend.consultasVendas.every((q) => q.page && q.limit === "12"),
+        JSON.stringify(s.backend.consultasVendas),
+      );
+      assert.deepEqual(
+        { ...s.backend.consultasVendas.at(-1) },
+        { ordenarPor: "data", ordem: "desc", page: "1", limit: "12", pagamento: "PIX" },
+      );
 
       // PIX ou Dinheiro: v3 entra pelo Dinheiro; v4 (que tem as duas) aparece uma vez só.
       await filtrarForma(s, "Dinheiro");

@@ -4,6 +4,7 @@ import {
   Boxes,
   Building2,
   CreditCard,
+  HandCoins,
   Landmark,
   LayoutDashboard,
   Megaphone,
@@ -55,6 +56,7 @@ export const NAV_GRUPOS: NavGrupo[] = [
     itens: [
       { label: "Vendas", to: "/vendas", icon: ShoppingBag },
       { label: "Caixa", to: "/caixa", icon: Landmark },
+      { label: "Contas a receber", to: "/contas-a-receber", icon: HandCoins },
     ],
   },
   {

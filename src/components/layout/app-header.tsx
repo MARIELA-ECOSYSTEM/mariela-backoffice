@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ChevronRight, LogOut, Menu, User } from "lucide-react";
+import { ChevronRight, KeyRound, LogOut, Menu, User } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -15,6 +15,7 @@ import {
 import { useAuth } from "@/hooks/use-auth";
 import { iniciais } from "@/utils/format";
 import { ThemeToggle } from "./theme-toggle";
+import { AlterarSenhaDialog } from "./alterar-senha-dialog";
 
 export interface Breadcrumb {
   label: string;
@@ -24,6 +25,7 @@ export interface Breadcrumb {
 export function AppHeader({ titulo, breadcrumbs }: { titulo: string; breadcrumbs?: Breadcrumb[] }) {
   const { usuario, logout } = useAuth();
   const [menuAberto, setMenuAberto] = useState(false);
+  const [alterandoSenha, setAlterandoSenha] = useState(false);
   const rota = useRouterState({ select: (router) => router.location.pathname });
 
   // Fecha o menu off-canvas ao trocar de rota.
@@ -99,11 +101,19 @@ export function AppHeader({ titulo, breadcrumbs }: { titulo: string; breadcrumbs
               <User aria-hidden className="size-3.5" /> Sessão administrativa
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setAlterandoSenha(true)}>
+              <KeyRound aria-hidden className="size-4" /> Alterar minha senha
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void logout()}>
               <LogOut aria-hidden className="size-4" /> Sair
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+        <AlterarSenhaDialog
+          open={alterandoSenha}
+          onOpenChange={setAlterandoSenha}
+          onSenhaAlterada={logout}
+        />
       </div>
     </header>
   );

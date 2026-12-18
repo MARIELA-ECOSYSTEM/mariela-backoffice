@@ -1,4 +1,5 @@
 import type { StatusVenda, VendaResumo } from "@/types/venda";
+import { dataCivilNoFuso, diasEntre } from "@/utils/data-brasilia";
 
 /** Variante visual do badge de status — padrão único do backoffice. */
 export const VARIANTE_STATUS_VENDA: Record<StatusVenda, "success" | "warning" | "destructive"> = {
@@ -44,31 +45,30 @@ export const OPCOES_PERIODO_VENDA: { valor: PeriodoVenda; label: string }[] = [
   { valor: "mes-anterior", label: "Mês anterior" },
 ];
 
-function inicioDoDia(data: Date): Date {
-  const copia = new Date(data);
-  copia.setHours(0, 0, 0, 0);
-  return copia;
-}
-
-/** Uma venda pertence ao período? Regra usada tanto no filtro quanto na contagem. */
-export function vendaNoPeriodo(venda: VendaResumo, periodo: PeriodoVenda): boolean {
-  const data = new Date(venda.dataVenda);
-  const hoje = inicioDoDia(new Date());
-
-  if (periodo === "hoje") return inicioDoDia(data).getTime() === hoje.getTime();
-
+/**
+ * Uma venda pertence ao período? Fase 8.6 (D-09) — dias CIVIS no fuso da loja (Brasília), não no fuso do computador:
+ * mesma regra do backend (`vendas-filtros.util.ts`, servidor com `TZ=America/Sao_Paulo`). Usada pelo modo de
+ * demonstração; com a API real o filtro é aplicado no servidor.
+ */
+export function vendaNoPeriodo(
+  venda: Pick<VendaResumo, "dataVenda">,
+  periodo: PeriodoVenda,
+  agora: Date = new Date(),
+): boolean {
+  const dia = dataCivilNoFuso(new Date(venda.dataVenda));
+  const hoje = dataCivilNoFuso(agora);
+  if (periodo === "hoje") return diasEntre(dia, hoje) === 0;
   if (periodo === "7d" || periodo === "30d") {
-    const dias = periodo === "7d" ? 7 : 30;
-    const limite = new Date(hoje);
-    limite.setDate(limite.getDate() - (dias - 1));
-    return data.getTime() >= limite.getTime();
+    const atras = diasEntre(dia, hoje);
+    return atras >= 0 ? atras < (periodo === "7d" ? 7 : 30) : true;
   }
-
-  const referencia = new Date();
-  if (periodo === "mes-anterior") referencia.setMonth(referencia.getMonth() - 1);
-  return (
-    data.getFullYear() === referencia.getFullYear() && data.getMonth() === referencia.getMonth()
-  );
+  const referencia =
+    periodo === "mes-anterior"
+      ? hoje.mes === 1
+        ? { ano: hoje.ano - 1, mes: 12 }
+        : { ano: hoje.ano, mes: hoje.mes - 1 }
+      : { ano: hoje.ano, mes: hoje.mes };
+  return dia.ano === referencia.ano && dia.mes === referencia.mes;
 }
 
 /** Faixas de valor usadas no filtro facetado. */

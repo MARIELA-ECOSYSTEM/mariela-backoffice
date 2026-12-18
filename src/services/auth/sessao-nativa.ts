@@ -1,40 +1,36 @@
 /**
- * Fase 22.8.8.4 (M4) — serviço central da sessão no APP DESKTOP: Windows Credential Manager (cliente da M3,
- * `cofre-sessao.ts`) como armazenamento principal, com o armazenamento legado (localStorage, `token-storage.ts`)
- * mantido como ESPELHO de compatibilidade e recuperação durante esta fase.
+ * Fase 22.8.8.4 (M4) / Fase 8.6 (item 15) — serviço central da sessão no APP DESKTOP: o Windows Credential Manager
+ * (cliente da M3, `cofre-sessao.ts`) é o ÚNICO armazenamento persistente da sessão. O ESPELHO no `localStorage`
+ * mantido pela M4 foi retirado na Fase 8.6: tokens no armazenamento do navegador ficam legíveis por qualquer script da
+ * página.
  *
  * ── Modelo ───────────────────────────────────────────────────────────────────────────────────────────────────────
  *   - O código de autenticação continua lendo e gravando a sessão de forma SÍNCRONA pelo `token-storage.ts` (nada no
- *     protocolo de refresh/idempotência muda). Toda mudança grava PRIMEIRO o legado e DEPOIS é espelhada no cofre:
- *     o legado é sempre igual ou mais novo que o cofre.
- *   - Cada gravação no cofre é CONFIRMADA por releitura e comparação. Só então o MARCADOR (`mariela.sessaoNativa`,
- *     sem segredo) passa a apontar o SHA-256 do refresh token confirmado. Assim, marcador == cofre sempre que o
- *     marcador diz "migrada".
- *   - O cofre passa a ser a FONTE na abertura só depois de uma migração confirmada; a cópia legada nunca é apagada por
- *     migração nesta fase (só o logout a limpa, como antes).
- *   - Web (fora do Tauri): nada muda — nenhum comando nativo é invocado (`modo: "web"`).
+ *     protocolo de refresh/idempotência muda); no desktop, depois da abertura, esses armazenamentos são EM MEMÓRIA
+ *     (`passarSessaoParaMemoria`). Toda mudança grava primeiro a cópia de trabalho (memória) e depois é gravada no
+ *     cofre, CONFIRMADA por releitura e comparação. A pendência de renovação é gravada no cofre ANTES do envio do
+ *     refresh (`client.ts`): se o app fechar no meio, a próxima abertura recupera o MESMO par novo.
+ *   - O MARCADOR (`mariela.sessaoNativa`, sem segredo, no armazenamento do navegador) registra o SHA-256 do refresh
+ *     token da última gravação confirmada ("migrada") ou que a sessão foi encerrada ("encerrada").
+ *   - Web (fora do Tauri): nada muda — nenhum comando nativo é invocado (`modo: "web"`), `localStorage` como sempre.
  *
  * ── Abertura (`aguardarSessaoPreparada`, uma vez por processo) ────────────────────────────────────────────────────
- *   L = sessão legada, C = sessão no cofre, M = marcador.
- *   G. Erro de leitura/IPC no cofre ............ modo LEGADO (nada é tratado como "sem sessão"; nada é apagado)
- *      Cofre indisponível (inclui outros SOs) .. modo LEGADO, sinalizado
- *   M = "encerrada" (logout anterior) .......... nunca usa C; tenta apagá-lo de novo. Se L for válido (escrito depois,
- *                                                ex.: por uma versão anterior do app), segue para o caso A.
- *   A. L válido, C vazio ......................... MIGRA: grava, relê, compara; só então marca. Falha → modo LEGADO
- *   B. L válido, C válido:
- *      - mesmo refresh token .................... mesma sessão (mescla a pendência, se só um lado a tiver) → NATIVO
- *      - M aponta C ............................. L é mais novo (gravado depois do último C confirmado) → regrava C
- *      - caso contrário ......................... INDETERMINADO: preserva ambos, modo LEGADO, sinalizado
- *   C. L inválido (presente, malformado), C válido → usa C (regrava o espelho legado)
- *      L ausente, C válido: M ausente → usa C (ex.: dados do WebView apagados); M = "migrada" → a sessão foi
- *      encerrada fora deste app (ex.: logout numa versão anterior) → NÃO ressuscita; apaga C
- *   D. L válido, cofre indisponível ............. modo LEGADO, sinalizado (= G)
- *   E. ambos ausentes ............................ sem sessão, modo NATIVO
- *   F. ambos inválidos ........................... nada é reconstruído; o fluxo atual exige novo login
+ *   L = sessão deixada no `localStorage` por uma versão anterior (lida uma única vez, só para migrar; depois as chaves
+ *   são APAGADAS), C = sessão no cofre, M = marcador. A sessão escolhida vai para a memória.
+ *   M = "encerrada" (logout anterior) ........... nunca usa C; tenta apagá-lo de novo.
+ *   L válido (C vazio, igual ou diferente) ...... usa L — pela regra da M4, o espelho era sempre igual ou mais novo que
+ *                                                 o cofre (mesmo refresh token: mescla a pendência). Grava e confirma
+ *                                                 no cofre; falha → modo LEGADO ("migracao_nao_confirmada").
+ *   L ausente/inválido, C válido ................ usa C.
+ *   Nenhum dos dois ............................. sem sessão (login).
+ *   Erro de leitura/IPC no cofre ................ usa L, se houver, e entra em modo LEGADO ("cofre_indisponivel").
+ *   Modo LEGADO agora significa: a sessão vale enquanto o app estiver aberto; ao reabrir, novo login. L é apagado
+ *   mesmo assim — a cópia ficaria desatualizada na primeira renovação, e reapresentar um refresh token já trocado é
+ *   tratado pelo backend como REUSO (todas as sessões revogadas).
  *
  * ── Durante a execução ────────────────────────────────────────────────────────────────────────────────────────────
- *   `sincronizarSessaoNativa()` espelha no cofre o estado ATUAL do legado (lido na hora — nunca um estado antigo) e
- *   confirma. `registrarEncerramentoNativo()` marca "encerrada" SÍNCRONAMENTE e depois apaga o cofre. Uma
+ *   `sincronizarSessaoNativa()` grava no cofre o estado ATUAL da cópia de trabalho (lido na hora — nunca um estado
+ *   antigo) e confirma. `registrarEncerramentoNativo()` marca "encerrada" SÍNCRONAMENTE e depois apaga o cofre. Uma
  *   sincronização que começou antes de um logout nunca reescreve o marcador (geração da sessão, Fase 22.8.4).
  *   Nenhum token, chave ou conteúdo é registrado em log ou devolvido em erro.
  */
@@ -52,18 +48,21 @@ import { geracaoDaSessao } from "./session";
 import {
   marcadorSessaoNativaStorageAtual,
   obterExpiraEm,
+  passarSessaoParaMemoria,
   refreshTokenStorage,
   restaurarSessaoPersistida,
   tokenStorage,
 } from "./token-storage";
 
+/**
+ * Por que a sessão NÃO está guardada no cofre (modo LEGADO): ela vale enquanto o app estiver aberto. Fase 8.6 — o
+ * antigo `"sessoes_divergentes"` deixou de existir (sem o espelho não há duas cópias a comparar).
+ */
 export type MotivoModoLegado =
   /** O cofre respondeu com erro ou não respondeu (inclui falha de IPC e plataformas sem Credential Manager). */
   | "cofre_indisponivel"
-  /** A migração (ou a gravação depois de um login) não pôde ser confirmada; tenta de novo na próxima abertura. */
-  | "migracao_nao_confirmada"
-  /** Legado e cofre têm sessões diferentes e não dá para saber qual é a mais nova: ambos preservados. */
-  | "sessoes_divergentes";
+  /** A gravação no cofre (migração ou login) não pôde ser confirmada. */
+  | "migracao_nao_confirmada";
 
 export type EstadoArmazenamento =
   { modo: "web" } | { modo: "nativo" } | { modo: "legado"; motivo: MotivoModoLegado };
@@ -155,7 +154,10 @@ function normalizar(s: SessaoV1): SessaoV1 {
 const iguais = (a: SessaoV1, b: SessaoV1) =>
   JSON.stringify(normalizar(a)) === JSON.stringify(normalizar(b));
 
-/** Lê o legado ATUAL e o converte para v1 (a pendência só entra se o vínculo for o do refresh token atual). */
+/**
+ * Lê a sessão dos armazenamentos ATUAIS (na abertura: o `localStorage` deixado por uma versão anterior; depois: a cópia
+ * de trabalho em memória) e a converte para v1 (a pendência só entra se o vínculo for o do refresh token atual).
+ */
 async function lerSessaoLegada(): Promise<SessaoLegada> {
   let accessToken: string | null;
   let refreshToken: string | null;
@@ -177,7 +179,8 @@ async function lerSessaoLegada(): Promise<SessaoLegada> {
   return sessaoV1Valida(sessao) ? { tipo: "valida", sessao } : { tipo: "invalida" };
 }
 
-function escreverLegado(s: SessaoV1): void {
+/** Grava a sessão escolhida na cópia de trabalho (memória, depois de `passarSessaoParaMemoria`). */
+function escreverCopiaDeTrabalho(s: SessaoV1): void {
   restaurarSessaoPersistida({
     accessToken: s.accessToken,
     refreshToken: s.refreshToken,
@@ -220,14 +223,19 @@ async function preparar(): Promise<EstadoArmazenamento> {
   if (!configuracao.desktop()) return { modo: "web" };
   const cofre = configuracao.cofre();
   return enfileirar(async () => {
+    // Sessão deixada no `localStorage` por uma versão com o espelho: lida UMA vez e apagada já (antes de qualquer
+    // outra espera), seja qual for o desfecho — a partir daqui a cópia de trabalho é só em memória.
+    const legada = await lerSessaoLegada();
+    passarSessaoParaMemoria();
+
     const leitura = await cofre.carregar();
-    // G/D: erro NUNCA é tratado como "sem sessão" — o legado continua sendo usado e nada é apagado.
     if (!leitura.ok && leitura.codigo !== "RESPOSTA_INVALIDA") {
+      // Cofre indisponível: a sessão anterior (se houver) vale enquanto o app estiver aberto.
+      if (legada.tipo === "valida") escreverCopiaDeTrabalho(legada.sessao);
       return { modo: "legado", motivo: "cofre_indisponivel" } as const;
     }
     const nativa = leitura.ok ? leitura.valor : null; // conteúdo inválido no cofre = sem sessão nativa utilizável
     const cofreInvalido = !leitura.ok;
-    const legada = await lerSessaoLegada();
     const marcador = lerMarcador();
 
     // Logout anterior: o cofre nunca ressuscita a sessão encerrada.
@@ -237,66 +245,42 @@ async function preparar(): Promise<EstadoArmazenamento> {
     const nativaUtilizavel = marcador?.estado === "encerrada" ? null : nativa;
 
     if (legada.tipo === "valida") {
-      if (!nativaUtilizavel) {
-        // A — migração.
-        const r = await gravarConfirmando(cofre, legada.sessao);
+      // Migração da versão com espelho: o espelho era sempre igual ou mais novo que o cofre (regra da M4).
+      const escolhida: SessaoV1 =
+        nativaUtilizavel && nativaUtilizavel.refreshToken === legada.sessao.refreshToken
+          ? { ...legada.sessao, pendencia: legada.sessao.pendencia ?? nativaUtilizavel.pendencia }
+          : legada.sessao;
+      escreverCopiaDeTrabalho(escolhida);
+      if (!nativaUtilizavel || !iguais(escolhida, nativaUtilizavel)) {
+        const r = await gravarConfirmando(cofre, escolhida);
         if (!r.ok) return { modo: "legado", motivo: "migracao_nao_confirmada" } as const;
-        await marcarMigrada(legada.sessao);
-        return { modo: "nativo" } as const;
       }
-      // B — ambos válidos.
-      if (nativaUtilizavel.refreshToken === legada.sessao.refreshToken) {
-        // Mesma sessão. A pendência só vale para este refresh token; mantém a que existir (legado tem precedência,
-        // por ser sempre o mais novo). Se o cofre ficou para trás, regrava.
-        const mesclada: SessaoV1 = {
-          ...legada.sessao,
-          pendencia: legada.sessao.pendencia ?? nativaUtilizavel.pendencia,
-        };
-        if (!iguais(mesclada, legada.sessao)) escreverLegado(mesclada);
-        if (!iguais(mesclada, nativaUtilizavel)) {
-          const r = await gravarConfirmando(cofre, mesclada);
-          if (!r.ok) return { modo: "legado", motivo: "migracao_nao_confirmada" } as const;
-        }
-        await marcarMigrada(mesclada);
-        return { modo: "nativo" } as const;
-      }
-      const vinculoNativo = await vinculoDoRefreshToken(nativaUtilizavel.refreshToken);
-      if (marcador?.estado === "migrada" && marcador.vinculo === vinculoNativo) {
-        // O cofre é o último estado confirmado; o legado mudou depois — é mais novo. Regrava o cofre.
-        const r = await gravarConfirmando(cofre, legada.sessao);
-        if (!r.ok) return { modo: "legado", motivo: "migracao_nao_confirmada" } as const;
-        await marcarMigrada(legada.sessao);
-        return { modo: "nativo" } as const;
-      }
-      // Indeterminado: nada é sobrescrito nem apagado.
-      return { modo: "legado", motivo: "sessoes_divergentes" } as const;
+      await marcarMigrada(escolhida);
+      return { modo: "nativo" } as const;
     }
 
     if (nativaUtilizavel) {
-      // C — o legado não tem sessão utilizável.
-      if (legada.tipo === "ausente" && marcador?.estado === "migrada") {
-        // Encerrada fora deste app (ex.: logout numa versão anterior, que não conhece o cofre): não ressuscita.
-        await cofre.apagar();
-        gravarMarcador({ estado: "encerrada" });
-        return { modo: "nativo" } as const;
-      }
-      escreverLegado(nativaUtilizavel);
+      escreverCopiaDeTrabalho(nativaUtilizavel);
       await marcarMigrada(nativaUtilizavel);
       return { modo: "nativo" } as const;
     }
 
-    // E/F — sem sessão utilizável em nenhum dos dois: o fluxo atual decide (sem sessão → login).
+    // Sem sessão utilizável: o fluxo atual decide (sem sessão → login).
     return { modo: "nativo" } as const;
   });
 }
 
 /**
  * Prepara (uma única vez por processo) o armazenamento da sessão. TODO acesso aos tokens no desktop aguarda isto:
- * a reconciliação pode regravar o espelho legado a partir do cofre. Na web, resolve imediatamente.
+ * a abertura carrega a sessão do cofre (ou migra a anterior) para a memória. Na web, resolve imediatamente.
  */
 export function aguardarSessaoPreparada(): Promise<EstadoArmazenamento> {
   preparacao ??= preparar()
-    .catch((): EstadoArmazenamento => ({ modo: "legado", motivo: "cofre_indisponivel" }))
+    .catch((): EstadoArmazenamento => {
+      // Falha inesperada: nunca deixa tokens no armazenamento do navegador (no desktop).
+      if (configuracao.desktop()) passarSessaoParaMemoria();
+      return { modo: "legado", motivo: "cofre_indisponivel" };
+    })
     .then((resultado) => (estado = resultado));
   return preparacao;
 }
@@ -309,8 +293,8 @@ export function estadoArmazenamento(): EstadoArmazenamento | null {
 // ─── Durante a execução ──────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Espelha no cofre o estado ATUAL do legado e confirma. `true` = cofre confirmado igual ao legado (ou nada a fazer
- * fora do modo nativo). `false` = não confirmado: o legado continua íntegro e a próxima abertura reconcilia.
+ * Grava no cofre o estado ATUAL da cópia de trabalho e confirma. `true` = cofre confirmado igual à cópia (ou nada a
+ * fazer fora do modo nativo). `false` = não confirmado (a próxima gravação tenta de novo).
  */
 export function sincronizarSessaoNativa(): Promise<boolean> {
   if (!configuracao.desktop()) return Promise.resolve(true);
@@ -346,7 +330,7 @@ export function registrarEncerramentoNativo(): Promise<boolean> {
 
 /**
  * Depois de um LOGIN novo: a sessão nova substitui qualquer anterior (inclusive um estado divergente), então é
- * gravada no cofre e confirmada. Falha → modo LEGADO explícito (a sessão nova continua válida pelo legado).
+ * gravada no cofre e confirmada. Falha → modo LEGADO explícito (a sessão nova vale enquanto o app estiver aberto).
  */
 export function persistirLoginNativo(): Promise<EstadoArmazenamento> {
   if (!configuracao.desktop()) return Promise.resolve({ modo: "web" });

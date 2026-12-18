@@ -1,5 +1,9 @@
 import { apiClient } from "./client";
-import type { AdicionarTamanhoRequest, CriarVarianteRequest, Variante } from "@/types/variante";
+import type {
+  AdicionarTamanhosLoteRequest,
+  CriarVarianteRequest,
+  Variante,
+} from "@/types/variante";
 
 export const variantesApi = {
   async listar(produtoId: string): Promise<Variante[]> {
@@ -24,13 +28,14 @@ export const variantesApi = {
   async excluir(produtoId: string, varianteId: string): Promise<void> {
     await apiClient.delete(`/produtos/${produtoId}/variantes/${varianteId}`);
   },
-  async adicionarTamanho(
+  /** Fase 8.6 (A-03) — vários tamanhos numa operação atômica (substitui o envio de um tamanho por vez). */
+  async adicionarTamanhos(
     produtoId: string,
     varianteId: string,
-    payload: AdicionarTamanhoRequest,
+    payload: AdicionarTamanhosLoteRequest,
   ): Promise<Variante> {
     const { data } = await apiClient.post<Variante>(
-      `/produtos/${produtoId}/variantes/${varianteId}/tamanhos`,
+      `/produtos/${produtoId}/variantes/${varianteId}/tamanhos/lote`,
       payload,
     );
     return data;

@@ -108,7 +108,7 @@ export function VarianteCard({
               <Pencil aria-hidden className="size-3.5" /> Editar variante
             </Button>
             <Button variant="outline" size="sm" onClick={() => onAdicionarTamanho(variante)}>
-              <Plus aria-hidden className="size-3.5" /> Adicionar tamanho
+              <Plus aria-hidden className="size-3.5" /> Adicionar tamanhos
             </Button>
             <Button
               variant="outline"

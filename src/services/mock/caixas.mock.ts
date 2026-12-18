@@ -18,8 +18,10 @@ import type {
   CaixaEstatisticas,
   EntradaCaixaPayload,
   FechamentoCaixaPayload,
+  ResumoFiadoCaixa,
   SaidaCaixaPayload,
 } from "@/types/caixa";
+import type { VendaResumo } from "@/types/venda";
 
 /**
  * Etapa 18.6 — o Caixa Geral da Loja não tem responsável/vendedor vinculado
@@ -61,9 +63,8 @@ function detalhar(caixa: Caixa): CaixaDetalhe {
     vendas: db.vendas
       .filter((venda) => venda.caixaId === caixa.id || vendasIds.has(venda.id))
       .sort((a, b) => b.dataVenda.localeCompare(a.dataVenda)),
-    // Etapa 18.6 — "recebimento" não é mais um conceito do domínio (ver
-    // types/caixa.ts): sempre vazio, igual ao backend real.
-    recebimentos: [],
+    // Fase 8.6 (C-09) — mesma regra do backend (`resumirFiadoDoCaixa`).
+    fiado: resumirFiadoDoCaixa(db.vendas.filter((venda) => venda.caixaId === caixa.id)),
   };
 }
 
@@ -98,8 +99,6 @@ function estatisticas(): CaixaEstatisticas {
         .reduce((total, item) => total + item.valor, 0),
     ),
     vendasHoje: somar(["venda"]),
-    // Etapa 18.6 — "recebimento" não é mais um tipo distinto; sempre 0 (mesma regra do backend real).
-    recebimentosHoje: 0,
     devolucoesHoje: somar(["cancelamento"]),
     saldoEsperadoAtual: aberto ? calcularResumoCaixa(aberto).saldoEsperado : 0,
     diferencaAcumulada: arredondar(
@@ -215,7 +214,6 @@ export function registerCaixasMocks(): void {
         dinheiroEsperado: arredondar(valorInicial),
         porFormaPagamento: [],
         totalVendas: 0,
-        recebimentos: 0,
         entradasManuais: 0,
         totalEntradas: 0,
         saidasManuais: 0,
@@ -352,4 +350,21 @@ export function registerCaixasMocks(): void {
 
     return { data: clonar(detalhar(caixa)) };
   });
+}
+
+/** Fase 8.6 (C-09) — FIADO das vendas do caixa (não canceladas), em centavos para não acumular erro. */
+export function resumirFiadoDoCaixa(vendas: readonly VendaResumo[]): ResumoFiadoCaixa {
+  let quantidadeVendas = 0;
+  let financiado = 0;
+  let aberto = 0;
+  for (const venda of vendas) {
+    const parcelas = venda.parcelas ?? [];
+    if (venda.status === "cancelada" || parcelas.length === 0) continue;
+    quantidadeVendas += 1;
+    for (const parcela of parcelas) {
+      financiado += Math.round(parcela.valor * 100);
+      aberto += Math.round(Math.max(0, parcela.valor - (parcela.valorRecebido ?? 0)) * 100);
+    }
+  }
+  return { quantidadeVendas, valorFinanciado: financiado / 100, saldoEmAberto: aberto / 100 };
 }

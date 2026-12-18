@@ -72,8 +72,13 @@ const ADQUIRENTES: Adquirente[] = [
   }),
 ];
 
-async function pedir<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown) {
-  return handleMockRequest<T>({ method, path, params: {}, body, token: "t" });
+async function pedir<T>(
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  body?: unknown,
+  params: Record<string, string | number> = {},
+) {
+  return handleMockRequest<T>({ method, path, params, body, token: "t" });
 }
 
 /** Motivos (`errors[].message`) de uma recusa da Mock API. */
@@ -195,7 +200,7 @@ describe("cartões: adquirente e parcelas", () => {
 
 describe("Mock API — recebimento e baixa (espelho do backend)", () => {
   async function vendaFiadaEmAberto(): Promise<VendaDetalhe> {
-    const lista = await pedir<VendaDetalhe[]>("GET", "/vendas");
+    const lista = await pedir<VendaDetalhe[]>("GET", "/vendas", undefined, { limit: 100 });
     const resumo = lista.data.find((v) => v.status === "em_pagamento" && v.valorPendente >= 10);
     if (!resumo) throw new Error("seed sem venda em pagamento");
     return (await pedir<VendaDetalhe>("GET", `/vendas/${resumo.id}`)).data;
@@ -288,7 +293,7 @@ describe("Mock API — recebimento e baixa (espelho do backend)", () => {
 
 describe("Mock API — Correção D2: recebimentos distribuídos entre as parcelas do FIADO", () => {
   async function vendaComParcelasAbertas() {
-    const lista = (await pedir<VendaDetalhe[]>("GET", "/vendas")).data;
+    const lista = (await pedir<VendaDetalhe[]>("GET", "/vendas", undefined, { limit: 100 })).data;
     const candidata = lista.find(
       // F-12 — parcelas abertas derivadas das parcelas persistidas, não de contadores.
       (v) => v.status === "em_pagamento" && v.parcelas.filter((p) => p.saldo > 0).length >= 2,

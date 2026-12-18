@@ -87,10 +87,15 @@ export const refreshTokenStorage: TokenStorage = {
  * não sensível, sem necessidade de storage seguro dedicado (sempre
  * web/memória, nunca trocado via `setTokenStorage`-like hook).
  */
-const expiresAtStorage: TokenStorage =
+let expiresAtStorage: TokenStorage =
   typeof window === "undefined"
     ? createMemoryTokenStorage()
     : createWebTokenStorage(TOKEN_EXPIRES_AT_STORAGE_KEY);
+
+/** Fase 8.6 — mesma injeção dos demais armazenamentos (testes simulam o `localStorage` de um processo novo). */
+export function setExpiresAtStorage(next: TokenStorage): void {
+  expiresAtStorage = next;
+}
 
 /**
  * Fase 22.8.7.3 — operação de renovação PENDENTE (recuperação idempotente do Backend, Fase 22.8.7.2): guarda só a
@@ -166,6 +171,30 @@ export function restaurarSessaoPersistida(sessao: {
   expiresAtStorage.set(String(sessao.expiresAt));
   if (sessao.pendenciaSerializada === null) descartarRenovacaoPendente();
   else renovacaoPendenteStorage.set(sessao.pendenciaSerializada);
+}
+
+/**
+ * Fase 8.6 (item 15) — fim do ESPELHO da sessão no `localStorage` do app DESKTOP. Chamado uma única vez, na abertura,
+ * depois de a sessão anterior (gravada por versões com o espelho) ter sido lida para a migração: a partir daqui os
+ * tokens, a expiração e a pendência de renovação ficam SÓ em memória (a cópia persistente é a do Windows Credential
+ * Manager, mantida por `sessao-nativa.ts`), e as chaves antigas são apagadas do armazenamento do navegador — nenhum
+ * token fica legível por script da página. Na web nada disso é chamado (lá o `localStorage` é o próprio armazenamento).
+ */
+export function passarSessaoParaMemoria(): void {
+  // Os armazenamentos SUBJACENTES (não as fachadas `tokenStorage`/`refreshTokenStorage`, que passam a apontar para a
+  // memória).
+  const anteriores = [storage, refreshStorage, expiresAtStorage, renovacaoPendenteStorage];
+  storage = createMemoryTokenStorage();
+  refreshStorage = createMemoryTokenStorage();
+  expiresAtStorage = createMemoryTokenStorage();
+  renovacaoPendenteStorage = createMemoryTokenStorage();
+  for (const anterior of anteriores) {
+    try {
+      anterior.clear();
+    } catch {
+      // Armazenamento do navegador indisponível: não há o que apagar nele.
+    }
+  }
 }
 
 /**

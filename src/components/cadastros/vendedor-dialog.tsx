@@ -21,6 +21,7 @@ import {
 } from "@/components/common/form-layout";
 import { CodigoBadge } from "@/components/common/codigo-badge";
 import { aplicarErrosDeCampo } from "@/lib/erros-formulario";
+import { SENHA_VENDEDOR_MINIMA } from "@/types/vendedor";
 import { formatarTelefone, telefoneValido } from "@/utils/cliente";
 
 /**
@@ -54,11 +55,11 @@ const vendedorSchema = z
     ativo: z.boolean(),
   })
   .superRefine((valores, ctx) => {
-    if (valores.senha && valores.senha.length < 6) {
+    if (valores.senha && valores.senha.length < SENHA_VENDEDOR_MINIMA) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["senha"],
-        message: "A senha deve ter ao menos 6 caracteres.",
+        message: `A senha deve ter ao menos ${SENHA_VENDEDOR_MINIMA} caracteres.`,
       });
     }
     if (valores.senha !== valores.confirmacaoSenha) {
@@ -175,7 +176,7 @@ export function VendedorDialog({
             descricao={
               edicao
                 ? "Deixe em branco para manter a senha atual."
-                : "Defina a senha inicial de acesso — ao menos 6 caracteres."
+                : `Defina a senha inicial de acesso — ao menos ${SENHA_VENDEDOR_MINIMA} caracteres.`
             }
           >
             <div className="grid gap-4 sm:grid-cols-2">

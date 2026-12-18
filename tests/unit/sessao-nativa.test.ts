@@ -228,8 +228,40 @@ const metodosConsole = ["log", "info", "warn", "error", "debug"] as const;
 const consoleOriginal = Object.fromEntries(metodosConsole.map((m) => [m, console[m]]));
 let logs: unknown[][] = [];
 
-/** "Abre o app": estado do serviço zerado, mesmo cofre e mesmo armazenamento legado (como um reinício). */
+/**
+ * Fase 8.6 (item 15) — o `localStorage` do WebView, que sobrevive a um reinício. Um processo novo começa com os
+ * armazenamentos de `token-storage.ts` apontando para ele; a abertura lê a sessão deixada ali (versão anterior) e passa
+ * a cópia de trabalho para a MEMÓRIA, apagando-o.
+ */
+let navegador = criarNavegador();
+function criarNavegador() {
+  return {
+    access: tokenStorageMod.createMemoryTokenStorage(),
+    refresh: tokenStorageMod.createMemoryTokenStorage(),
+    expira: tokenStorageMod.createMemoryTokenStorage(),
+    pendencia: tokenStorageMod.createMemoryTokenStorage(),
+  };
+}
+/** O que ficou no armazenamento do navegador (deve estar vazio depois da abertura no desktop). */
+function navegadorAtual() {
+  return {
+    access: navegador.access.get(),
+    refresh: navegador.refresh.get(),
+    expira: navegador.expira.get(),
+    pendencia: navegador.pendencia.get(),
+  };
+}
+const NAVEGADOR_VAZIO = { access: null, refresh: null, expira: null, pendencia: null };
+
+/**
+ * "Abre o app": processo novo — estado do serviço zerado, a memória do processo anterior PERDIDA, o mesmo cofre e o
+ * mesmo armazenamento do navegador (como um reinício).
+ */
 function abrirApp(): void {
+  tokenStorageMod.setTokenStorage(navegador.access);
+  tokenStorageMod.setRefreshTokenStorage(navegador.refresh);
+  tokenStorageMod.setExpiresAtStorage(navegador.expira);
+  tokenStorageMod.setRenovacaoPendenteStorage(navegador.pendencia);
   nativa.configurarSessaoNativaParaTestes({ desktop: () => true, cofre: () => cofreDoProcesso });
   cofreDoProcesso = criarCofreSessao(nativo);
 }
@@ -256,6 +288,7 @@ afterAll(() => {
   nativa.configurarSessaoNativaParaTestes(null);
 });
 beforeEach(() => {
+  navegador = criarNavegador();
   limparSessao();
   marcadorSessaoNativaStorageAtual.clear();
   chamadas.length = 0;
@@ -273,7 +306,7 @@ afterEach(() => {
 // ─── Migração ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 describe("migração", () => {
-  test("A — legado válido e cofre vazio: grava, CONFIRMA por leitura, compara; só então marca; legado preservado", async () => {
+  test("A — legado válido e cofre vazio: grava, CONFIRMA por leitura, compara; só então marca; sessão passa para a memória e sai do navegador", async () => {
     const s = sessaoV1("a1");
     legadoComo(s);
     expect(await nativa.aguardarSessaoPreparada()).toEqual({ modo: "nativo" });
@@ -285,6 +318,8 @@ describe("migração", () => {
       refresh: s.refreshToken,
       expira: s.expiresAt,
     });
+    // Fase 8.6 (item 15) — nenhum token fica no armazenamento do navegador.
+    expect(navegadorAtual()).toEqual(NAVEGADOR_VAZIO);
   });
 
   test("migração com pendência idempotente: a pendência (mesmo vínculo) vai junto; de outro refresh, não", async () => {
@@ -322,7 +357,7 @@ describe("migração", () => {
     ["falha de leitura APÓS a gravação", (n: NativoFalso) => n, "migracao_nao_confirmada"],
     ["conteúdo relido divergente", (n: NativoFalso) => n, "migracao_nao_confirmada"],
   ] as const) {
-    test(`${nome}: NÃO marca como migrada, legado intacto, modo legado; a próxima abertura retoma`, async () => {
+    test(`${nome}: NÃO marca como migrada, modo legado (sessão só em memória, fora do navegador); a próxima abertura usa o que o cofre tiver`, async () => {
       const s = sessaoV1("falha");
       legadoComo(s);
       falha(nativo);
@@ -346,18 +381,28 @@ describe("migração", () => {
       }
       expect(await nativa.aguardarSessaoPreparada()).toEqual({ modo: "legado", motivo });
       expect(marcador()).toBeNull();
+      // A sessão segue utilizável NESTA execução (memória); o navegador não guarda mais tokens.
       expect(legadoAtual()).toEqual({
         access: s.accessToken,
         refresh: s.refreshToken,
         expira: s.expiresAt,
       });
+      expect(navegadorAtual()).toEqual(NAVEGADOR_VAZIO);
 
-      // Retomada: reabre com o cofre saudável → migra.
+      // Reabertura com o cofre saudável: a memória do processo anterior se perdeu e não há cópia no navegador.
       nativo.invocar = NativoFalso.prototype.invocar.bind(nativo);
       abrirApp();
       expect(await nativa.aguardarSessaoPreparada()).toEqual({ modo: "nativo" });
-      expect(nativo.sessao()).toEqual(s);
-      expect(marcador()).toEqual({ v: 1, estado: "migrada", vinculo: sha256(s.refreshToken) });
+      if (nome === "falha de gravação") {
+        // Nada chegou ao cofre: sem sessão — novo login (nunca uma cópia desatualizada do navegador).
+        expect(nativo.sessao()).toBeNull();
+        expect(legadoAtual().refresh).toBeNull();
+      } else {
+        // A gravação chegou ao cofre (só a confirmação falhou): é a sessão usada.
+        expect(nativo.sessao()?.refreshToken).toBe(s.refreshToken);
+        expect(legadoAtual().refresh).toBe(s.refreshToken);
+        expect(marcador()).toEqual({ v: 1, estado: "migrada", vinculo: sha256(s.refreshToken) });
+      }
     });
   }
 
@@ -408,18 +453,18 @@ describe("conflitos legado × cofre", () => {
     expect(marcador()).toEqual({ v: 1, estado: "migrada", vinculo: sha256(nova.refreshToken) });
   });
 
-  test("B — sessões diferentes sem como decidir: INDETERMINADO, nada sobrescrito nem apagado, modo legado", async () => {
+  test("B — sessões diferentes sem marcador: vale o espelho do navegador (sempre igual ou mais novo, regra da M4), gravado e confirmado no cofre", async () => {
+    // Fase 8.6 (item 15) — antes: INDETERMINADO, as duas preservadas e modo legado. Sem o espelho não há como manter as
+    // duas; pela invariante da M4 (o espelho é gravado ANTES do cofre), a do navegador é a mais nova.
     const noCofre = sessaoV1("cofre");
     const noLegado = sessaoV1("legado");
     nativo.conteudo = JSON.stringify(noCofre);
     legadoComo(noLegado);
-    expect(await nativa.aguardarSessaoPreparada()).toEqual({
-      modo: "legado",
-      motivo: "sessoes_divergentes",
-    });
-    expect(nativo.sessao()).toEqual(noCofre);
+    expect(await nativa.aguardarSessaoPreparada()).toEqual({ modo: "nativo" });
+    expect(nativo.sessao()).toEqual(noLegado);
     expect(legadoAtual().refresh).toBe(noLegado.refreshToken);
-    expect(nativo.gravacoes).toBe(0);
+    expect(marcador()).toEqual({ v: 1, estado: "migrada", vinculo: sha256(noLegado.refreshToken) });
+    expect(navegadorAtual()).toEqual(NAVEGADOR_VAZIO);
     expect(nativo.comandos).not.toContain("sessao_apagar");
   });
 
@@ -442,23 +487,25 @@ describe("conflitos legado × cofre", () => {
     expect(legadoAtual().refresh).toBe(s.refreshToken);
   });
 
-  test("legado ausente com marcador 'migrada' (logout feito numa versão anterior): NÃO ressuscita; apaga o cofre", async () => {
-    const s = sessaoV1("ressurreicao");
+  test("navegador vazio com marcador 'migrada' (o normal desde a Fase 8.6): usa a sessão do cofre", async () => {
+    // Fase 8.6 (item 15) — antes significava "logout feito por uma versão anterior" e apagava o cofre. Sem o espelho, é
+    // o estado de TODA reabertura; o logout é reconhecido pelo marcador "encerrada" (teste de logout abaixo).
+    const s = sessaoV1("reabertura");
     nativo.conteudo = JSON.stringify(s);
     marcadorSessaoNativaStorageAtual.set(
       JSON.stringify({ v: 1, estado: "migrada", vinculo: sha256(s.refreshToken) }),
     );
     expect(await nativa.aguardarSessaoPreparada()).toEqual({ modo: "nativo" });
-    expect(legadoAtual().access).toBeNull();
-    expect(nativo.sessao()).toBeNull();
-    expect(marcador()).toEqual({ v: 1, estado: "encerrada" });
+    expect(legadoAtual().refresh).toBe(s.refreshToken);
+    expect(nativo.sessao()).toEqual(s);
+    expect(nativo.gravacoes).toBe(0);
   });
 
   for (const [nome, preparar] of [
     ["cofre indisponível", (n: NativoFalso) => (n.falharLeitura = 1)],
     ["erro de IPC", (n: NativoFalso) => (n.falharIpc = 1)],
   ] as const) {
-    test(`D/G — legado válido e ${nome}: NÃO é tratado como "sem sessão"; legado usado e intacto, modo legado`, async () => {
+    test(`D/G — legado válido e ${nome}: NÃO é tratado como "sem sessão"; sessão usada só em memória (fora do navegador), modo legado`, async () => {
       const s = sessaoV1("d");
       legadoComo(s);
       preparar(nativo);
@@ -473,6 +520,7 @@ describe("conflitos legado × cofre", () => {
       });
       expect(nativo.gravacoes).toBe(0);
       expect(marcador()).toBeNull();
+      expect(navegadorAtual()).toEqual(NAVEGADOR_VAZIO);
     });
   }
 
@@ -487,8 +535,10 @@ describe("conflitos legado × cofre", () => {
     tokenStorage.set("token com espaco");
     expect(await nativa.aguardarSessaoPreparada()).toEqual({ modo: "nativo" });
     expect(nativo.gravacoes).toBe(0);
-    expect(tokenStorage.get()).toBe("token com espaco");
+    // Fase 8.6 (item 15) — o resto inválido também sai do navegador; a cópia de trabalho fica vazia (login).
+    expect(tokenStorage.get()).toBeNull();
     expect(refreshTokenStorage.get()).toBeNull();
+    expect(navegadorAtual()).toEqual(NAVEGADOR_VAZIO);
   });
 
   test("web (fora do Tauri): nada muda — nenhum comando nativo, mesmo com sessão legada", async () => {
@@ -547,22 +597,41 @@ describe("autenticação integrada", () => {
     expect(marcador()).toEqual({ v: 1, estado: "migrada", vinculo: sha256(refresh("r2")) });
   });
 
-  test("refresh com FALHA de persistência no cofre: a sessão segue (legado); a próxima abertura reconcilia", async () => {
+  test("refresh com FALHA ao gravar o par novo no cofre: a sessão segue em memória; ao reabrir, o cofre (R1 + chave) recupera o MESMO R2", async () => {
+    // Fase 8.6 (item 15) — antes, o espelho no navegador (f2) prevalecia na reabertura. Sem ele, quem garante é a
+    // pendência idempotente gravada no cofre ANTES do envio do refresh (client.ts).
     await nativa.aguardarSessaoPreparada();
     await login("f1");
     const n = chamadas.length;
-    nativo.falharGravacao = 99; // todas as gravações seguintes falham
     const req = apiClient.get("/vendas");
     (await chamada(n)).responder(401, erro(401, "UNAUTHORIZED"));
-    (await chamada(n + 1)).responder(200, { data: tokens("f2") });
+    const renovacao = await chamada(n + 1); // a pendência (f1 + chave) já foi gravada e confirmada no cofre
+    const chave = renovacao.idempotencia;
+    expect(nativo.sessao()?.pendencia?.chave).toBe(chave!);
+    nativo.falharGravacao = 99; // a partir daqui, todas as gravações falham
+    renovacao.responder(200, { data: tokens("f2") });
     (await chamada(n + 2)).responder(200, { data: [] });
     await req;
-    expect(legadoAtual().refresh).toBe(refresh("f2"));
-    expect(nativo.sessao()?.refreshToken).toBe(refresh("f1")); // o cofre ficou para trás
-    // Reabertura com o cofre saudável: o marcador aponta f1 (cofre) → o legado (f2) é mais novo e prevalece.
+    await drenar();
+    expect(legadoAtual().refresh).toBe(refresh("f2")); // memória
+    expect(nativo.sessao()?.refreshToken).toBe(refresh("f1")); // o cofre ficou para trás, com a chave
+    expect(navegadorAtual()).toEqual(NAVEGADOR_VAZIO);
+
+    // Reabertura com o cofre saudável: a memória (f2) se perdeu; o cofre tem f1 + a chave.
     nativo.falharGravacao = 0;
     abrirApp();
     expect(await nativa.aguardarSessaoPreparada()).toEqual({ modo: "nativo" });
+    expect(legadoAtual().refresh).toBe(refresh("f1"));
+    expect(lerRenovacaoPendente()?.chave).toBe(chave!);
+    const m = chamadas.length;
+    const req2 = apiClient.get("/vendas");
+    (await chamada(m)).responder(401, erro(401, "UNAUTHORIZED"));
+    const repeticao = await chamada(m + 1);
+    expect(repeticao.idempotencia).toBe(chave); // a MESMA operação: o backend devolve o mesmo f2
+    repeticao.responder(200, { data: tokens("f2") });
+    (await chamada(m + 2)).responder(200, { data: [] });
+    await req2;
+    await drenar();
     expect(nativo.sessao()?.refreshToken).toBe(refresh("f2"));
   });
 

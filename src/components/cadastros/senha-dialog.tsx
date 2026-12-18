@@ -14,13 +14,16 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/common/field";
 import { AcoesFormulario, CorpoFormulario } from "@/components/common/form-layout";
 import { aplicarErrosDeCampo } from "@/lib/erros-formulario";
+import { SENHA_VENDEDOR_MINIMA } from "@/types/vendedor";
 
 /** Campo cujo nome no backend (`ApiFieldError.field`) corresponde exatamente ao campo do formulário. */
 const CAMPOS_MAPEAVEIS = ["senha"] as const;
 
 const senhaSchema = z
   .object({
-    senha: z.string().min(6, "A senha deve ter ao menos 6 caracteres."),
+    senha: z
+      .string()
+      .min(SENHA_VENDEDOR_MINIMA, `A senha deve ter ao menos ${SENHA_VENDEDOR_MINIMA} caracteres.`),
     confirmacaoSenha: z.string(),
   })
   .refine((valores) => valores.senha === valores.confirmacaoSenha, {
@@ -84,7 +87,7 @@ export function SenhaDialog({
             id="nova-senha"
             label="Nova senha"
             obrigatorio
-            hint="Ao menos 6 caracteres."
+            hint={`Ao menos ${SENHA_VENDEDOR_MINIMA} caracteres.`}
             erro={errors.senha?.message}
           >
             <Input

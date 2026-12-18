@@ -40,7 +40,6 @@ function resumoVazio(valorAbertura: number): ResumoCaixa {
   return {
     valorAbertura,
     totalVendas: 0,
-    recebimentos: 0,
     entradasManuais: 0,
     totalEntradas: 0,
     saidasManuais: 0,
@@ -70,10 +69,8 @@ const DESCRICOES_SAIDA_SEED = [
 
 /**
  * Resumo derivado das movimentações — mesma fórmula usada pelo serviço mock.
- * Etapa 18.6 — `recebimentos` é sempre 0: o conceito de "recebimento de
- * parcela" como movimento distinto de "venda" foi abolido (Etapa 18.2 do
- * backend); qualquer entrada de uma venda, à vista ou parcela paga depois,
- * já está somada em `totalVendas` (tipo único `"venda"`).
+ * Qualquer entrada de uma venda, à vista ou parcela paga depois, está somada em
+ * `totalVendas` (tipo único `"venda"`, Etapa 18.2 do backend).
  */
 export function resumoDeMovimentacoes(
   valorAbertura: number,
@@ -87,17 +84,15 @@ export function resumoDeMovimentacoes(
     );
 
   const totalVendas = somar(["venda"]);
-  const recebimentos = 0;
   const entradasManuais = somar(["injecao"]);
   const saidasManuais = somar(["sangria"]);
   const devolucoes = somar(["cancelamento"]);
-  const totalEntradas = arredondar(totalVendas + recebimentos + entradasManuais);
+  const totalEntradas = arredondar(totalVendas + entradasManuais);
   const totalSaidas = arredondar(saidasManuais + devolucoes);
 
   return {
     valorAbertura,
     totalVendas,
-    recebimentos,
     entradasManuais,
     totalEntradas,
     saidasManuais,

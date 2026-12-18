@@ -36,17 +36,15 @@ export function calcularResumoCaixa(caixa: Caixa): ResumoCaixa {
     );
 
   const totalVendas = somar(["venda"]);
-  const recebimentos = 0;
   const entradasManuais = somar(["injecao"]);
   const saidasManuais = somar(["sangria"]);
   const devolucoes = somar(["cancelamento"]);
-  const totalEntradas = arredondar(totalVendas + recebimentos + entradasManuais);
+  const totalEntradas = arredondar(totalVendas + entradasManuais);
   const totalSaidas = arredondar(saidasManuais + devolucoes);
 
   return {
     valorAbertura: caixa.abertura.valorInicial,
     totalVendas,
-    recebimentos,
     entradasManuais,
     totalEntradas,
     saidasManuais,

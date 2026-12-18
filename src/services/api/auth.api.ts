@@ -2,7 +2,7 @@ import { apiClient, renovacaoEmAndamentoDaSessao } from "./client";
 import { limparSessao, refreshTokenStorage, salvarSessao } from "@/services/auth/token-storage";
 import { invalidarGeracaoDaSessao } from "@/services/auth/session";
 import { persistirLoginNativo, registrarEncerramentoNativo } from "@/services/auth/sessao-nativa";
-import type { LoginRequest, LoginResponse, Usuario } from "@/types/auth";
+import type { AlterarSenhaRequest, LoginRequest, LoginResponse, Usuario } from "@/types/auth";
 
 export const authApi = {
   async login(payload: LoginRequest): Promise<LoginResponse> {
@@ -15,6 +15,14 @@ export const authApi = {
     // de o login terminar. Se o cofre falhar, o app segue explicitamente em modo legado (sinalizado na interface) — a
     // sessão nova continua válida pelo armazenamento legado, que já foi gravado acima.
     await persistirLoginNativo();
+    return data;
+  },
+  /**
+   * Fase 8.6 (D-10) — o ADMIN troca a própria senha (exige a atual). O backend revoga TODAS as sessões (refresh
+   * tokens) do usuário: quem chama encerra a sessão local em seguida e pede novo login.
+   */
+  async alterarSenha(payload: AlterarSenhaRequest): Promise<{ sessoesRevogadas: number }> {
+    const { data } = await apiClient.post<{ sessoesRevogadas: number }>("/auth/senha", payload);
     return data;
   },
   async me(): Promise<Usuario> {

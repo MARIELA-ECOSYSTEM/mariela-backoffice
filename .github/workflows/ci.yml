@@ -196,6 +196,15 @@ jobs:
           UI_PORT: "5325"
         run: node --test --test-concurrency=1 tests/ui/integracao.ui.mjs
 
+      # Fase 8.6 (lacuna da auditoria 8.5.1) — o MODO DE DEMONSTRAÇÃO (Mock API) continua funcionando fora de produção
+      # depois da Fase 8.5 (E-02): Vite local com `VITE_USE_MOCK_API=true` e credenciais de demonstração fictícias,
+      # login, telas com os dados do mock e nenhuma requisição fora de localhost (porta 5326).
+      - name: Testes de interface (modo de demonstração)
+        if: ${{ !cancelled() }}
+        env:
+          DEMO_PORT: "5326"
+        run: node --test --test-concurrency=1 tests/ui/demonstracao.ui.mjs
+
       # Fase 22.8.9.9.7 — Content Security Policy do app desktop, no BUNDLE DE PRODUÇÃO. O próprio teste gera o bundle
       # com `bun --no-env-file run build:desktop` (o MESMO comando do `beforeBuildCommand` do Tauri; é o único build deste
       # job — o `bun run build` do job `validacao` é outro alvo e roda noutra máquina, não há artefato a reaproveitar),
@@ -215,7 +224,8 @@ jobs:
 
       # Fase 8.5 (E-02) — o bundle de produção desktop gerado no passo anterior (`dist/client`) não pode conter a Mock
       # API nem os dados/fotos fictícios. Marcadores derivados dos próprios dados fictícios (só os exclusivos do mock)
-      # + os nomes das fotos fictícias (`src/assets/produtos`).
+      # + os nomes das fotos fictícias (`src/assets/produtos`). Controle NEGATIVO (Fase 8.6): o verificador reprova bundles
+      # sintéticos com dado fictício, vazios ou inexistentes — `tests/unit/verificador-bundle.test.ts`, no job `validacao`.
       - name: Bundle de produção desktop sem mock nem dados fictícios
         if: ${{ !cancelled() }}
         run: node scripts/ci/verificar-bundle-sem-mock.mjs dist/client

@@ -1,9 +1,9 @@
 import { FORMAS_PAGAMENTO, rotuloForma } from "@/utils/forma-pagamento";
-import { parcelasDoFiado, textoBuscaFormas, vendaTemForma } from "@/utils/formas-venda";
-import { useMemo, useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
-import { BadgeDollarSign, Ban, Clock3, Receipt, TicketPercent } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { AlertTriangle, BadgeDollarSign, Ban, Clock3, Receipt, TicketPercent } from "lucide-react";
 import { Page } from "@/components/layout/page";
+import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -26,11 +26,16 @@ import {
   FAIXAS_VALOR_VENDA,
   OPCOES_ORDENACAO_VENDA,
   OPCOES_PERIODO_VENDA,
-  ordenarVendas,
-  vendaNaFaixa,
-  vendaNoPeriodo,
   type OrdenacaoVenda,
 } from "@/utils/venda";
+import {
+  CONSUMIDOR_FINAL,
+  FACETAS_VENDA,
+  parametrosDeOrdenacao,
+  vendaCorresponde,
+} from "@/utils/vendas-filtros";
+import type { FiltrosListaVendas } from "@/services/api/vendas.api";
+import type { SelecaoFacetas } from "@/lib/filtros/facetas";
 
 export const Route = createFileRoute("/_backoffice/vendas/")({
   ssr: false,
@@ -56,102 +61,120 @@ export const Route = createFileRoute("/_backoffice/vendas/")({
 });
 
 const POR_PAGINA = 12;
+/** Espera depois da última tecla antes de consultar o servidor. */
+const ATRASO_BUSCA_MS = 300;
 
 function VendasPage() {
-  const { data: vendas, isPending, isError, error, refetch } = useVendas();
   const { data: estatisticas } = useEstatisticasVendas();
   const { data: vendedores } = useVendedores();
   const { data: clientes } = useClientes();
 
   const [busca, setBusca] = useState("");
+  const [buscaAplicada, setBuscaAplicada] = useState("");
   const [ordem, setOrdem] = useState<OrdenacaoVenda>("data-desc");
   const [pagina, setPagina] = useState(1);
+  // Fase 8.6 (G-06) — a seleção dos filtros vai para a consulta: o servidor filtra, conta (`facets`) e pagina.
+  const [selecao, setSelecao] = useState<SelecaoFacetas>({});
 
+  useEffect(() => {
+    const termo = busca.trim();
+    if (termo === buscaAplicada) return;
+    const espera = setTimeout(() => {
+      // Busca mudou: primeira página, na MESMA atualização (sem consultar a página antiga com o termo novo).
+      setBuscaAplicada(termo);
+      setPagina(1);
+    }, ATRASO_BUSCA_MS);
+    return () => clearTimeout(espera);
+  }, [busca, buscaAplicada]);
+
+  const filtros = useMemo<FiltrosListaVendas>(
+    () => ({
+      busca: buscaAplicada || undefined,
+      ...parametrosDeOrdenacao(ordem),
+      facetas: selecao,
+      page: pagina,
+      limit: POR_PAGINA,
+    }),
+    [buscaAplicada, ordem, selecao, pagina],
+  );
+  const { data, isPending, isError, error, refetch, isFetching } = useVendas(filtros);
+  const vendas = useMemo(() => data?.vendas ?? [], [data?.vendas]);
+  const total = data?.meta.total ?? 0;
+  const totalPaginas = data?.meta.totalPages ?? 1;
+
+  // Os caixas possíveis vêm das contagens do servidor (só os que têm vendas na consulta).
   const caixas = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          (vendas ?? [])
-            .map((venda) => venda.caixaCodigo)
-            .filter((item): item is string => Boolean(item)),
-        ),
-      ).sort(),
-    [vendas],
+    () => (data?.facets[FACETAS_VENDA.caixa] ?? []).map((opcao) => String(opcao.valor)).sort(),
+    [data?.facets],
   );
 
-  const grupos = useMemo<GrupoFacetaDef<VendaResumo>[]>(
-    () => [
+  const grupos = useMemo<GrupoFacetaDef<VendaResumo>[]>(() => {
+    const corresponde = (grupo: string) => (venda: VendaResumo, valor: string) =>
+      vendaCorresponde(grupo, venda, valor);
+    return [
       {
-        id: "status",
+        id: FACETAS_VENDA.status,
         label: "Status",
         opcoes: STATUS_VENDA.map((status) => ({
           valor: status,
           label: LABEL_STATUS_VENDA[status],
         })),
-        corresponde: (venda, valor) => venda.status === valor,
+        corresponde: corresponde(FACETAS_VENDA.status),
       },
       {
-        id: "periodo",
+        id: FACETAS_VENDA.periodo,
         label: "Período",
         opcoes: OPCOES_PERIODO_VENDA.map((opcao) => ({ valor: opcao.valor, label: opcao.label })),
-        corresponde: (venda, valor) =>
-          vendaNoPeriodo(venda, valor as (typeof OPCOES_PERIODO_VENDA)[number]["valor"]),
+        corresponde: corresponde(FACETAS_VENDA.periodo),
       },
       {
-        id: "vendedor",
+        id: FACETAS_VENDA.vendedor,
         label: "Vendedor",
         opcoes: opcoesDe(vendedores),
         buscavel: true,
         placeholderBusca: "Buscar vendedor…",
-        corresponde: (venda, valor) => venda.vendedorId === valor,
+        corresponde: corresponde(FACETAS_VENDA.vendedor),
       },
       {
-        id: "cliente",
+        id: FACETAS_VENDA.cliente,
         label: "Cliente",
-        opcoes: [{ valor: "consumidor-final", label: "Consumidor final" }, ...opcoesDe(clientes)],
+        opcoes: [{ valor: CONSUMIDOR_FINAL, label: "Consumidor final" }, ...opcoesDe(clientes)],
         buscavel: true,
         placeholderBusca: "Buscar cliente…",
-        corresponde: (venda, valor) =>
-          valor === "consumidor-final" ? venda.clienteId === null : venda.clienteId === valor,
+        corresponde: corresponde(FACETAS_VENDA.cliente),
       },
       {
-        id: "pagamento",
+        id: FACETAS_VENDA.pagamento,
         label: "Forma de pagamento",
         // Fase 5.3 — a lista FIXA de códigos (rótulo para exibir; o filtro compara o código).
-        // Fase 8.3 (F-09) — corresponde se QUALQUER forma da venda for a escolhida (todas as linhas de pagamento e o
-        // FIADO), não só a primeira. A venda aparece uma vez só, mesmo com várias linhas da mesma forma.
+        // Fase 8.3 (F-09) / 8.6 (C-04) — corresponde se QUALQUER forma da venda for a escolhida.
         opcoes: FORMAS_PAGAMENTO.map((forma) => ({ valor: forma, label: rotuloForma(forma) })),
-        corresponde: (venda, valor) => vendaTemForma(venda, valor),
+        corresponde: corresponde(FACETAS_VENDA.pagamento),
       },
       {
-        id: "caixa",
+        id: FACETAS_VENDA.caixa,
         label: "Caixa",
         opcoes: opcoesDeValores(caixas),
-        corresponde: (venda, valor) => venda.caixaCodigo === valor,
+        corresponde: corresponde(FACETAS_VENDA.caixa),
       },
       {
-        id: "valor",
+        id: FACETAS_VENDA.valor,
         label: "Faixa de valor",
         opcoes: FAIXAS_VALOR_VENDA.map((faixa) => ({ valor: faixa.valor, label: faixa.label })),
-        corresponde: (venda, valor) => vendaNaFaixa(venda, valor),
+        corresponde: corresponde(FACETAS_VENDA.valor),
       },
       {
-        id: "condicoes",
+        id: FACETAS_VENDA.condicoes,
         label: "Promoção e desconto",
         opcoes: [
           { valor: "promocao", label: "Com promoção" },
           { valor: "desconto", label: "Com desconto do operador" },
           { valor: "cheio", label: "Preço cheio" },
         ],
-        corresponde: (venda, valor) =>
-          valor === "promocao"
-            ? venda.temPromocao
-            : valor === "desconto"
-              ? venda.temDesconto
-              : !venda.temPromocao && !venda.temDesconto,
+        corresponde: corresponde(FACETAS_VENDA.condicoes),
       },
       {
-        id: "financeiro",
+        id: FACETAS_VENDA.financeiro,
         label: "Pagamento",
         opcoes: [
           { valor: "quitada", label: "Quitada" },
@@ -159,49 +182,35 @@ function VendasPage() {
           { valor: "parcelada", label: "Parcelada" },
           { valor: "devolucao", label: "Com devolução" },
         ],
-        corresponde: (venda, valor) =>
-          valor === "quitada"
-            ? venda.valorPendente === 0
-            : valor === "pendente"
-              ? venda.valorPendente > 0
-              : valor === "parcelada"
-                ? // Fase 8.3 (F-12) — parcelada = FIADO com mais de uma parcela, contado das próprias parcelas.
-                  (parcelasDoFiado(venda)?.total ?? 0) > 1
-                : venda.valorDevolvido > 0,
+        corresponde: corresponde(FACETAS_VENDA.financeiro),
       },
-    ],
-    [vendedores, clientes, caixas],
-  );
+    ];
+  }, [vendedores, clientes, caixas]);
 
-  const buscados = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
-    if (!termo) return vendas ?? [];
-    return (vendas ?? []).filter(
-      (venda) =>
-        venda.codigo.toLowerCase().includes(termo) ||
-        venda.numero.includes(termo) ||
-        venda.clienteNome.toLowerCase().includes(termo) ||
-        venda.vendedorNome.toLowerCase().includes(termo) ||
-        // Fase 8.3 (F-09) — busca em TODAS as formas da venda (rótulo e código).
-        textoBuscaFormas(venda).includes(termo),
-    );
-  }, [vendas, busca]);
-
-  const filtragem = useFiltrosFacetados({ itens: buscados, grupos });
-  const filtradas = useMemo(
-    () => ordenarVendas(filtragem.itensFiltrados, ordem),
-    [filtragem.itensFiltrados, ordem],
-  );
-
-  const totalPaginas = Math.max(1, Math.ceil(filtradas.length / POR_PAGINA));
-  const paginaAtual = Math.min(pagina, totalPaginas);
-  const visiveis = filtradas.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA);
+  const filtragem = useFiltrosFacetados({
+    itens: vendas,
+    grupos,
+    facetasExternas: data?.facets,
+    selecao,
+    // Filtros mudaram: primeira página.
+    onSelecaoChange: (nova) => {
+      setSelecao(nova);
+      setPagina(1);
+    },
+  });
 
   return (
     <Page
       titulo="Vendas"
       breadcrumbs={[{ label: "Operação" }, { label: "Vendas" }]}
       descricao="Consulta e administração das vendas registradas no MARIELA PDV. As vendas são imutáveis: correções acontecem por cancelamento ou devolução."
+      acoes={
+        <Button asChild variant="outline" size="sm">
+          <Link to="/vendas/pendencias">
+            <AlertTriangle aria-hidden className="size-4" /> Pendências
+          </Link>
+        </Button>
+      }
     >
       <NotaDemonstracao>
         As vendas são criadas no <strong>MARIELA PDV</strong>. Aqui o backoffice apenas consulta,
@@ -257,13 +266,16 @@ function VendasPage() {
 
       <DataToolbar
         busca={busca}
-        onBuscaChange={(valor) => {
-          setBusca(valor);
-          setPagina(1);
-        }}
+        onBuscaChange={setBusca}
         placeholder="Buscar por código, cliente, vendedor ou pagamento…"
       >
-        <Select value={ordem} onValueChange={(valor) => setOrdem(valor as OrdenacaoVenda)}>
+        <Select
+          value={ordem}
+          onValueChange={(valor) => {
+            setOrdem(valor as OrdenacaoVenda);
+            setPagina(1);
+          }}
+        >
           <SelectTrigger className="w-60" aria-label="Ordenar vendas">
             <SelectValue />
           </SelectTrigger>
@@ -280,15 +292,16 @@ function VendasPage() {
       <PainelFiltros
         grupos={filtragem.grupos}
         totalSelecionados={filtragem.totalSelecionados}
-        onAlternar={(grupoId, valor) => {
-          filtragem.alternar(grupoId, valor);
-          setPagina(1);
-        }}
+        onAlternar={filtragem.alternar}
         onLimparGrupo={filtragem.limparGrupo}
         onLimparTudo={filtragem.limparTudo}
         resultado={
-          <span className="text-sm text-muted-foreground">
-            {filtradas.length} venda(s) encontrada(s)
+          <span className="text-sm text-muted-foreground" aria-live="polite">
+            {isPending
+              ? "Carregando…"
+              : isFetching
+                ? "Atualizando…"
+                : `${total} venda(s) encontrada(s)`}
           </span>
         }
       />
@@ -297,23 +310,23 @@ function VendasPage() {
         <VendasGridSkeleton />
       ) : isError ? (
         <ErrorState error={error} onRetry={() => void refetch()} />
-      ) : filtradas.length === 0 ? (
+      ) : vendas.length === 0 ? (
         <EmptyState
           titulo="Nenhuma venda encontrada"
           descricao="Ajuste a busca e os filtros para localizar as vendas registradas no PDV."
         />
       ) : (
         <VendasGrid>
-          {visiveis.map((venda) => (
+          {vendas.map((venda) => (
             <VendaCard key={venda.id} venda={venda} />
           ))}
         </VendasGrid>
       )}
 
       <Paginacao
-        pagina={paginaAtual}
+        pagina={Math.min(pagina, totalPaginas)}
         totalPaginas={totalPaginas}
-        total={filtradas.length}
+        total={total}
         rotulo="venda(s)"
         onPaginaChange={setPagina}
       />

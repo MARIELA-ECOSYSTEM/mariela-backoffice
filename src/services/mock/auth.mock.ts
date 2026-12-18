@@ -2,7 +2,14 @@ import { registerMock } from "./mock-transport";
 import { armazenamentoPadraoMock, criarSessoesMock } from "./auth-sessoes.mock";
 import { ApiError } from "@/types/api";
 import type { ApiFieldError } from "@/types/api";
-import type { LoginRequest, LoginResponse, Usuario } from "@/types/auth";
+import {
+  SENHA_ADMIN_MAXIMA,
+  SENHA_ADMIN_MINIMA,
+  type AlterarSenhaRequest,
+  type LoginRequest,
+  type LoginResponse,
+  type Usuario,
+} from "@/types/auth";
 
 /**
  * Credenciais do ambiente MOCK vêm exclusivamente de variáveis de ambiente
@@ -66,6 +73,36 @@ export function registerAuthMocks(): void {
     },
     { requiresAuth: false },
   );
+
+  /**
+   * Fase 8.6 (D-10) — troca da própria senha com as regras do backend real: senha atual confere, nova com 8–200
+   * caracteres e diferente da atual. A senha do mock vale até recarregar a página (não é persistida).
+   */
+  registerMock("POST", "/auth/senha", ({ body }) => {
+    const payload = (body ?? {}) as Partial<AlterarSenhaRequest>;
+    const senhaAtual = typeof payload.senhaAtual === "string" ? payload.senhaAtual : "";
+    const novaSenha = typeof payload.novaSenha === "string" ? payload.novaSenha : "";
+    if (novaSenha.length < SENHA_ADMIN_MINIMA || novaSenha.length > SENHA_ADMIN_MAXIMA) {
+      throw ApiError.validation("Dados inválidos.", [
+        {
+          field: "novaSenha",
+          message: `A nova senha deve ter ao menos ${SENHA_ADMIN_MINIMA} caracteres.`,
+        },
+      ]);
+    }
+    if (senhaAtual !== CREDENCIAIS.senha) {
+      throw ApiError.validation("Dados inválidos.", [
+        { field: "senhaAtual", message: "A senha atual não confere." },
+      ]);
+    }
+    if (novaSenha === senhaAtual) {
+      throw ApiError.validation("Dados inválidos.", [
+        { field: "novaSenha", message: "A nova senha precisa ser diferente da atual." },
+      ]);
+    }
+    CREDENCIAIS.senha = novaSenha;
+    return { data: { sessoesRevogadas: 1 } };
+  });
 
   /** Idempotente, como o backend real — nunca falha por token ausente/desconhecido. */
   registerMock(

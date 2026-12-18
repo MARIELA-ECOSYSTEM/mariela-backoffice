@@ -1,6 +1,4 @@
-import { useEffect } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import {
@@ -12,26 +10,27 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Field } from "@/components/common/field";
-import { tamanhoSchema, type TamanhoFormValues } from "@/schemas/produto.schema";
 import { useConfiguracoes } from "@/hooks/use-configuracoes";
-import { useAdicionarTamanho } from "@/hooks/use-variantes";
+import { useAdicionarTamanhos } from "@/hooks/use-variantes";
+import { tamanhoSchema } from "@/schemas/produto.schema";
 import { mensagemDeErro } from "@/services/api/client";
-import { aplicarErrosDeCampo } from "@/lib/erros-formulario";
+import { ApiError } from "@/types/api";
 import { conflitoTamanhoUnico, tamanhosDaVariante } from "@/utils/tamanho";
 import type { Variante } from "@/types/variante";
 
-/** Campos cujo nome no backend (`ApiFieldError.field`) corresponde exatamente ao campo do formulário. */
-const CAMPOS_MAPEAVEIS = ["tamanho", "quantidade"] as const;
+interface LinhaTamanho {
+  selecionado: boolean;
+  quantidade: string;
+}
 
+/**
+ * Fase 8.6 (A-03) — adiciona VÁRIOS tamanhos da variante numa operação atômica (`POST …/tamanhos/lote`): todos
+ * entram, ou nenhum. Cada tamanho disponível (cadastrado nas configurações e ainda não usado na variante) é uma linha
+ * com seleção e quantidade inicial. A regra do tamanho único "U" é conferida sobre a seleção inteira antes do envio
+ * (mesma regra do backend); um erro de campo do backend (`tamanhos.<i>.…`) aparece na linha correspondente.
+ */
 export function TamanhoDialog({
   produtoId,
   variante,
@@ -44,39 +43,80 @@ export function TamanhoDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const { data: configuracoes } = useConfiguracoes();
-  const adicionar = useAdicionarTamanho(produtoId);
+  const adicionar = useAdicionarTamanhos(produtoId);
 
-  const form = useForm<TamanhoFormValues>({
-    resolver: zodResolver(tamanhoSchema),
-    defaultValues: { tamanho: "", quantidade: 0 },
-  });
+  const disponiveis = useMemo(
+    () =>
+      (configuracoes?.tamanhos ?? []).filter(
+        (tamanho) => !(variante?.tamanhos ?? []).some((t) => t.tamanho === tamanho),
+      ),
+    [configuracoes?.tamanhos, variante?.tamanhos],
+  );
+  const [linhas, setLinhas] = useState<Record<string, LinhaTamanho>>({});
+  const [erros, setErros] = useState<Record<string, string>>({});
+  const [erroGeral, setErroGeral] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) form.reset({ tamanho: "", quantidade: 0 });
-  }, [open, form]);
+    if (!open) return;
+    setLinhas({});
+    setErros({});
+    setErroGeral(null);
+  }, [open]);
 
-  const disponiveis = (configuracoes?.tamanhos ?? []).filter(
-    (tamanho) => !(variante?.tamanhos ?? []).some((t) => t.tamanho === tamanho),
-  );
+  const linha = (tamanho: string): LinhaTamanho =>
+    linhas[tamanho] ?? { selecionado: false, quantidade: "0" };
+  const atualizar = (tamanho: string, parcial: Partial<LinhaTamanho>) =>
+    setLinhas((atual) => ({ ...atual, [tamanho]: { ...linha(tamanho), ...parcial } }));
+  const selecionados = disponiveis.filter((tamanho) => linha(tamanho).selecionado);
 
-  async function onSubmit(values: TamanhoFormValues) {
+  async function enviar(evento: React.FormEvent) {
+    evento.preventDefault();
     if (!variante) return;
-    // Fase 11.2 (Achado F11-01) — mesma regra já aplicada pelo backend
-    // (`conflitoTamanhoUnico`, `mariela-backend/produtos.service.ts`) e pelo
-    // Mock (`variantes.mock.ts`); só faltava o formulário real bloquear antes
-    // do request. Reaproveita a função existente, sem duplicar a regra.
-    const conflito = conflitoTamanhoUnico(tamanhosDaVariante(variante), values.tamanho);
-    if (conflito) {
-      form.setError("tamanho", { message: conflito });
+    setErroGeral(null);
+    const novosErros: Record<string, string> = {};
+    if (selecionados.length === 0) {
+      setErroGeral("Selecione ao menos um tamanho.");
       return;
     }
+    const existentes = tamanhosDaVariante(variante);
+    const aceitos: string[] = [];
+    const validos: { tamanho: string; quantidade: number }[] = [];
+    for (const tamanho of selecionados) {
+      // Mesmo schema (e mesmas mensagens) do formulário de um tamanho.
+      const validado = tamanhoSchema.safeParse({ tamanho, quantidade: linha(tamanho).quantidade });
+      if (!validado.success) {
+        novosErros[tamanho] = validado.error.issues[0]?.message ?? "Quantidade inválida.";
+        continue;
+      }
+      validos.push(validado.data);
+      const conflito = conflitoTamanhoUnico([...existentes, ...aceitos], tamanho);
+      if (conflito) novosErros[tamanho] = conflito;
+      else aceitos.push(tamanho);
+    }
+    setErros(novosErros);
+    if (Object.keys(novosErros).length > 0) return;
+
+    const tamanhos = validos;
     try {
-      await adicionar.mutateAsync({ varianteId: variante.id, payload: values });
-      toast.success("Tamanho adicionado com sucesso.");
+      await adicionar.mutateAsync({ varianteId: variante.id, payload: { tamanhos } });
+      toast.success(
+        tamanhos.length === 1
+          ? "Tamanho adicionado com sucesso."
+          : `${tamanhos.length} tamanhos adicionados com sucesso.`,
+      );
       onOpenChange(false);
     } catch (error) {
-      aplicarErrosDeCampo(error, form, CAMPOS_MAPEAVEIS);
-      toast.error(mensagemDeErro(error, "Não foi possível adicionar o tamanho."));
+      // Erros por item (`tamanhos.<i>.tamanho|quantidade`) vão para a linha do tamanho correspondente.
+      if (error instanceof ApiError) {
+        const porLinha: Record<string, string> = {};
+        for (const campo of error.errors) {
+          const indice = /^tamanhos\.(\d+)\./.exec(campo.field)?.[1];
+          const tamanho = indice === undefined ? undefined : tamanhos[Number(indice)]?.tamanho;
+          if (tamanho) porLinha[tamanho] = campo.message;
+        }
+        setErros(porLinha);
+      }
+      toast.error(mensagemDeErro(error, "Não foi possível adicionar os tamanhos."));
     }
   }
 
@@ -84,53 +124,74 @@ export function TamanhoDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent size="sm">
         <DialogHeader>
-          <DialogTitle className="font-display text-xl">Adicionar tamanho</DialogTitle>
+          <DialogTitle className="font-display text-xl">Adicionar tamanhos</DialogTitle>
           <DialogDescription>
-            Variante {variante?.cor ?? "—"}. Use <strong>U</strong> para produtos de tamanho único.
+            Variante {variante?.cor ?? "—"}. Marque os tamanhos e a quantidade inicial de cada um
+            (pode ser zero). Use <strong>U</strong> para produtos de tamanho único.
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4" noValidate>
-          <Field id="tamanho" label="Tamanho" erro={form.formState.errors.tamanho?.message}>
-            <Select
-              value={form.watch("tamanho")}
-              onValueChange={(valor) => form.setValue("tamanho", valor, { shouldValidate: true })}
-            >
-              <SelectTrigger id="tamanho" aria-label="Tamanho">
-                <SelectValue placeholder="Selecione o tamanho" />
-              </SelectTrigger>
-              <SelectContent>
-                {disponiveis.map((tamanho) => (
-                  <SelectItem key={tamanho} value={tamanho}>
-                    {tamanho}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-
-          <Field
-            id="quantidade"
-            label="Quantidade inicial"
-            erro={form.formState.errors.quantidade?.message}
-            hint="Pode ser zero. O estoque também pode ser lançado depois por entrada."
-          >
-            <Input
-              id="quantidade"
-              type="number"
-              min="0"
-              step="1"
-              {...form.register("quantidade")}
-            />
-          </Field>
+        <form onSubmit={(evento) => void enviar(evento)} className="space-y-4" noValidate>
+          {disponiveis.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Todos os tamanhos cadastrados nas configurações já estão nesta variante.
+            </p>
+          ) : (
+            <ul className="space-y-2" aria-label="Tamanhos disponíveis">
+              {disponiveis.map((tamanho) => {
+                const atual = linha(tamanho);
+                return (
+                  <li
+                    key={tamanho}
+                    data-tamanho={tamanho}
+                    className="rounded-lg border border-border/70 px-3 py-2"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Checkbox
+                        id={`tamanho-${tamanho}`}
+                        aria-label={`Incluir o tamanho ${tamanho}`}
+                        checked={atual.selecionado}
+                        onCheckedChange={(valor) =>
+                          atualizar(tamanho, { selecionado: valor === true })
+                        }
+                      />
+                      <label htmlFor={`tamanho-${tamanho}`} className="w-12 text-sm font-semibold">
+                        {tamanho}
+                      </label>
+                      <Input
+                        aria-label={`Quantidade inicial do tamanho ${tamanho}`}
+                        type="number"
+                        min="0"
+                        step="1"
+                        className="h-9 w-28"
+                        disabled={!atual.selecionado}
+                        value={atual.quantidade}
+                        onChange={(e) => atualizar(tamanho, { quantidade: e.target.value })}
+                      />
+                    </div>
+                    {erros[tamanho] ? (
+                      <p role="alert" className="mt-1 text-xs text-destructive">
+                        {erros[tamanho]}
+                      </p>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {erroGeral ? (
+            <p role="alert" className="text-sm text-destructive">
+              {erroGeral}
+            </p>
+          ) : null}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={adicionar.isPending}>
+            <Button type="submit" disabled={adicionar.isPending || disponiveis.length === 0}>
               {adicionar.isPending ? <Loader2 aria-hidden className="size-4 animate-spin" /> : null}
-              Adicionar
+              {selecionados.length > 1 ? `Adicionar ${selecionados.length} tamanhos` : "Adicionar"}
             </Button>
           </DialogFooter>
         </form>

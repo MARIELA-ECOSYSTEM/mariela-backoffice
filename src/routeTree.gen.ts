@@ -15,6 +15,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as BackofficeAdquirentesRouteImport } from './routes/_backoffice/adquirentes'
 import { Route as BackofficeClientesRouteImport } from './routes/_backoffice/clientes'
 import { Route as BackofficeConfiguracoesRouteImport } from './routes/_backoffice/configuracoes'
+import { Route as BackofficeContasAReceberRouteImport } from './routes/_backoffice/contas-a-receber'
 import { Route as BackofficeDashboardRouteImport } from './routes/_backoffice/dashboard'
 import { Route as BackofficeFornecedoresRouteImport } from './routes/_backoffice/fornecedores'
 import { Route as BackofficeRelatoriosRouteImport } from './routes/_backoffice/relatorios'
@@ -32,6 +33,7 @@ import { Route as BackofficeProdutosIndexRouteImport } from './routes/_backoffic
 import { Route as BackofficeProdutosNovoRouteImport } from './routes/_backoffice/produtos/novo'
 import { Route as BackofficeVendasIndexRouteImport } from './routes/_backoffice/vendas.index'
 import { Route as BackofficeVendasIdRouteImport } from './routes/_backoffice/vendas.$id'
+import { Route as BackofficeVendasPendenciasRouteImport } from './routes/_backoffice/vendas.pendencias'
 import { Route as BackofficeProdutosIdIndexRouteImport } from './routes/_backoffice/produtos/$id/index'
 import { Route as BackofficeProdutosIdEditarRouteImport } from './routes/_backoffice/produtos/$id/editar'
 import { Route as BackofficeProdutosIdVariantesRouteImport } from './routes/_backoffice/produtos/$id/variantes'
@@ -65,6 +67,12 @@ const BackofficeConfiguracoesRoute = BackofficeConfiguracoesRouteImport.update({
   path: '/configuracoes',
   getParentRoute: () => BackofficeRoute,
 } as any)
+const BackofficeContasAReceberRoute =
+  BackofficeContasAReceberRouteImport.update({
+    id: '/contas-a-receber',
+    path: '/contas-a-receber',
+    getParentRoute: () => BackofficeRoute,
+  } as any)
 const BackofficeDashboardRoute = BackofficeDashboardRouteImport.update({
   id: '/dashboard',
   path: '/dashboard',
@@ -153,6 +161,12 @@ const BackofficeVendasIdRoute = BackofficeVendasIdRouteImport.update({
   path: '/vendas/$id',
   getParentRoute: () => BackofficeRoute,
 } as any)
+const BackofficeVendasPendenciasRoute =
+  BackofficeVendasPendenciasRouteImport.update({
+    id: '/vendas/pendencias',
+    path: '/vendas/pendencias',
+    getParentRoute: () => BackofficeRoute,
+  } as any)
 const BackofficeProdutosIdIndexRoute =
   BackofficeProdutosIdIndexRouteImport.update({
     id: '/produtos/$id/',
@@ -178,6 +192,7 @@ export interface FileRoutesByFullPath {
   '/adquirentes': typeof BackofficeAdquirentesRoute
   '/clientes': typeof BackofficeClientesRoute
   '/configuracoes': typeof BackofficeConfiguracoesRoute
+  '/contas-a-receber': typeof BackofficeContasAReceberRoute
   '/dashboard': typeof BackofficeDashboardRoute
   '/fornecedores': typeof BackofficeFornecedoresRoute
   '/relatorios': typeof BackofficeRelatoriosRoute
@@ -189,6 +204,7 @@ export interface FileRoutesByFullPath {
   '/estoque/movimentacoes': typeof BackofficeEstoqueMovimentacoesRoute
   '/produtos/novo': typeof BackofficeProdutosNovoRoute
   '/vendas/$id': typeof BackofficeVendasIdRoute
+  '/vendas/pendencias': typeof BackofficeVendasPendenciasRoute
   '/caixa/': typeof BackofficeCaixaIndexRoute
   '/campanhas/': typeof BackofficeCampanhasIndexRoute
   '/colecoes/': typeof BackofficeColecoesIndexRoute
@@ -205,6 +221,7 @@ export interface FileRoutesByTo {
   '/adquirentes': typeof BackofficeAdquirentesRoute
   '/clientes': typeof BackofficeClientesRoute
   '/configuracoes': typeof BackofficeConfiguracoesRoute
+  '/contas-a-receber': typeof BackofficeContasAReceberRoute
   '/dashboard': typeof BackofficeDashboardRoute
   '/fornecedores': typeof BackofficeFornecedoresRoute
   '/relatorios': typeof BackofficeRelatoriosRoute
@@ -216,6 +233,7 @@ export interface FileRoutesByTo {
   '/estoque/movimentacoes': typeof BackofficeEstoqueMovimentacoesRoute
   '/produtos/novo': typeof BackofficeProdutosNovoRoute
   '/vendas/$id': typeof BackofficeVendasIdRoute
+  '/vendas/pendencias': typeof BackofficeVendasPendenciasRoute
   '/caixa': typeof BackofficeCaixaIndexRoute
   '/campanhas': typeof BackofficeCampanhasIndexRoute
   '/colecoes': typeof BackofficeColecoesIndexRoute
@@ -234,6 +252,7 @@ export interface FileRoutesById {
   '/_backoffice/adquirentes': typeof BackofficeAdquirentesRoute
   '/_backoffice/clientes': typeof BackofficeClientesRoute
   '/_backoffice/configuracoes': typeof BackofficeConfiguracoesRoute
+  '/_backoffice/contas-a-receber': typeof BackofficeContasAReceberRoute
   '/_backoffice/dashboard': typeof BackofficeDashboardRoute
   '/_backoffice/fornecedores': typeof BackofficeFornecedoresRoute
   '/_backoffice/relatorios': typeof BackofficeRelatoriosRoute
@@ -245,6 +264,7 @@ export interface FileRoutesById {
   '/_backoffice/estoque/movimentacoes': typeof BackofficeEstoqueMovimentacoesRoute
   '/_backoffice/produtos/novo': typeof BackofficeProdutosNovoRoute
   '/_backoffice/vendas/$id': typeof BackofficeVendasIdRoute
+  '/_backoffice/vendas/pendencias': typeof BackofficeVendasPendenciasRoute
   '/_backoffice/caixa/': typeof BackofficeCaixaIndexRoute
   '/_backoffice/campanhas/': typeof BackofficeCampanhasIndexRoute
   '/_backoffice/colecoes/': typeof BackofficeColecoesIndexRoute
@@ -263,6 +283,7 @@ export interface FileRouteTypes {
     | '/adquirentes'
     | '/clientes'
     | '/configuracoes'
+    | '/contas-a-receber'
     | '/dashboard'
     | '/fornecedores'
     | '/relatorios'
@@ -274,6 +295,7 @@ export interface FileRouteTypes {
     | '/estoque/movimentacoes'
     | '/produtos/novo'
     | '/vendas/$id'
+    | '/vendas/pendencias'
     | '/caixa/'
     | '/campanhas/'
     | '/colecoes/'
@@ -290,6 +312,7 @@ export interface FileRouteTypes {
     | '/adquirentes'
     | '/clientes'
     | '/configuracoes'
+    | '/contas-a-receber'
     | '/dashboard'
     | '/fornecedores'
     | '/relatorios'
@@ -301,6 +324,7 @@ export interface FileRouteTypes {
     | '/estoque/movimentacoes'
     | '/produtos/novo'
     | '/vendas/$id'
+    | '/vendas/pendencias'
     | '/caixa'
     | '/campanhas'
     | '/colecoes'
@@ -318,6 +342,7 @@ export interface FileRouteTypes {
     | '/_backoffice/adquirentes'
     | '/_backoffice/clientes'
     | '/_backoffice/configuracoes'
+    | '/_backoffice/contas-a-receber'
     | '/_backoffice/dashboard'
     | '/_backoffice/fornecedores'
     | '/_backoffice/relatorios'
@@ -329,6 +354,7 @@ export interface FileRouteTypes {
     | '/_backoffice/estoque/movimentacoes'
     | '/_backoffice/produtos/novo'
     | '/_backoffice/vendas/$id'
+    | '/_backoffice/vendas/pendencias'
     | '/_backoffice/caixa/'
     | '/_backoffice/campanhas/'
     | '/_backoffice/colecoes/'
@@ -388,6 +414,13 @@ declare module '@tanstack/react-router' {
       path: '/configuracoes'
       fullPath: '/configuracoes'
       preLoaderRoute: typeof BackofficeConfiguracoesRouteImport
+      parentRoute: typeof BackofficeRoute
+    }
+    '/_backoffice/contas-a-receber': {
+      id: '/_backoffice/contas-a-receber'
+      path: '/contas-a-receber'
+      fullPath: '/contas-a-receber'
+      preLoaderRoute: typeof BackofficeContasAReceberRouteImport
       parentRoute: typeof BackofficeRoute
     }
     '/_backoffice/dashboard': {
@@ -509,6 +542,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BackofficeVendasIdRouteImport
       parentRoute: typeof BackofficeRoute
     }
+    '/_backoffice/vendas/pendencias': {
+      id: '/_backoffice/vendas/pendencias'
+      path: '/vendas/pendencias'
+      fullPath: '/vendas/pendencias'
+      preLoaderRoute: typeof BackofficeVendasPendenciasRouteImport
+      parentRoute: typeof BackofficeRoute
+    }
     '/_backoffice/produtos/$id/': {
       id: '/_backoffice/produtos/$id/'
       path: '/produtos/$id'
@@ -537,6 +577,7 @@ interface BackofficeRouteChildren {
   BackofficeAdquirentesRoute: typeof BackofficeAdquirentesRoute
   BackofficeClientesRoute: typeof BackofficeClientesRoute
   BackofficeConfiguracoesRoute: typeof BackofficeConfiguracoesRoute
+  BackofficeContasAReceberRoute: typeof BackofficeContasAReceberRoute
   BackofficeDashboardRoute: typeof BackofficeDashboardRoute
   BackofficeFornecedoresRoute: typeof BackofficeFornecedoresRoute
   BackofficeRelatoriosRoute: typeof BackofficeRelatoriosRoute
@@ -548,6 +589,7 @@ interface BackofficeRouteChildren {
   BackofficeEstoqueMovimentacoesRoute: typeof BackofficeEstoqueMovimentacoesRoute
   BackofficeProdutosNovoRoute: typeof BackofficeProdutosNovoRoute
   BackofficeVendasIdRoute: typeof BackofficeVendasIdRoute
+  BackofficeVendasPendenciasRoute: typeof BackofficeVendasPendenciasRoute
   BackofficeCaixaIndexRoute: typeof BackofficeCaixaIndexRoute
   BackofficeCampanhasIndexRoute: typeof BackofficeCampanhasIndexRoute
   BackofficeColecoesIndexRoute: typeof BackofficeColecoesIndexRoute
@@ -563,6 +605,7 @@ const BackofficeRouteChildren: BackofficeRouteChildren = {
   BackofficeAdquirentesRoute: BackofficeAdquirentesRoute,
   BackofficeClientesRoute: BackofficeClientesRoute,
   BackofficeConfiguracoesRoute: BackofficeConfiguracoesRoute,
+  BackofficeContasAReceberRoute: BackofficeContasAReceberRoute,
   BackofficeDashboardRoute: BackofficeDashboardRoute,
   BackofficeFornecedoresRoute: BackofficeFornecedoresRoute,
   BackofficeRelatoriosRoute: BackofficeRelatoriosRoute,
@@ -574,6 +617,7 @@ const BackofficeRouteChildren: BackofficeRouteChildren = {
   BackofficeEstoqueMovimentacoesRoute: BackofficeEstoqueMovimentacoesRoute,
   BackofficeProdutosNovoRoute: BackofficeProdutosNovoRoute,
   BackofficeVendasIdRoute: BackofficeVendasIdRoute,
+  BackofficeVendasPendenciasRoute: BackofficeVendasPendenciasRoute,
   BackofficeCaixaIndexRoute: BackofficeCaixaIndexRoute,
   BackofficeCampanhasIndexRoute: BackofficeCampanhasIndexRoute,
   BackofficeColecoesIndexRoute: BackofficeColecoesIndexRoute,

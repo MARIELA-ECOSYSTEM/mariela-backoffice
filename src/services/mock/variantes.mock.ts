@@ -5,7 +5,13 @@ import { clonar, db, gerarId, recalcularProduto } from "./db";
 import { formatarCodigoVariante } from "@/lib/codigos";
 import type { Produto } from "@/types/produto";
 import { conflitoTamanhoUnico, normalizarTamanho, tamanhosDaVariante } from "@/utils/tamanho";
-import type { AdicionarTamanhoRequest, CriarVarianteRequest, Variante } from "@/types/variante";
+import {
+  LIMITE_TAMANHOS_POR_LOTE,
+  type AdicionarTamanhoRequest,
+  type AdicionarTamanhosLoteRequest,
+  type CriarVarianteRequest,
+  type Variante,
+} from "@/types/variante";
 
 function encontrarProduto(id: string): Produto {
   const produto = db.produtos.find((p) => p.id === id);
@@ -131,6 +137,64 @@ export function registerVariantesMocks(): void {
       tamanho,
       quantidade: payload.quantidade,
     });
+    recalcularProduto(produto);
+    return { data: clonar(variante) };
+  });
+
+  // Fase 8.6 (A-03) — espelho de `ProdutosService.adicionarTamanhos` (backend): todos entram, ou nenhum.
+  registerMock("POST", "/produtos/:id/variantes/:varianteId/tamanhos/lote", ({ params, body }) => {
+    const produto = encontrarProduto(params["id"]!);
+    const variante = encontrarVariante(produto, params["varianteId"]!);
+    const itens = ((body ?? {}) as Partial<AdicionarTamanhosLoteRequest>).tamanhos;
+    if (!Array.isArray(itens) || itens.length === 0)
+      throw ApiError.validation("Dados inválidos.", [
+        { field: "tamanhos", message: "Informe ao menos um tamanho." },
+      ]);
+    if (itens.length > LIMITE_TAMANHOS_POR_LOTE)
+      throw ApiError.validation("Dados inválidos.", [
+        {
+          field: "tamanhos",
+          message: `Informe no máximo ${LIMITE_TAMANHOS_POR_LOTE} tamanhos por vez.`,
+        },
+      ]);
+    const errors: ApiFieldError[] = [];
+    itens.forEach((item, i) => {
+      if (!item?.tamanho?.trim())
+        errors.push({ field: `tamanhos.${i}.tamanho`, message: "Tamanho é obrigatório." });
+      if (!Number.isInteger(item?.quantidade) || (item?.quantidade ?? -1) < 0)
+        errors.push({
+          field: `tamanhos.${i}.quantidade`,
+          message: "Quantidade deve ser maior ou igual a zero.",
+        });
+    });
+    if (errors.length) throw ApiError.validation("Dados inválidos.", errors);
+
+    // Simula o lote numa cópia: qualquer recusa desfaz tudo.
+    const existentes = tamanhosDaVariante(variante);
+    const novos: string[] = [];
+    itens.forEach((item, i) => {
+      const tamanho = normalizarTamanho(item.tamanho);
+      const campo = `tamanhos.${i}.tamanho`;
+      if (novos.includes(tamanho))
+        throw ApiError.validation("Dados inválidos.", [
+          { field: campo, message: `O tamanho ${tamanho} aparece mais de uma vez no lote.` },
+        ]);
+      if (existentes.includes(tamanho))
+        throw ApiError.validation("Dados inválidos.", [
+          { field: campo, message: `O tamanho ${tamanho} já está cadastrado nesta variante.` },
+        ]);
+      const conflito = conflitoTamanhoUnico([...existentes, ...novos], tamanho);
+      if (conflito)
+        throw ApiError.validation("Dados inválidos.", [{ field: campo, message: conflito }]);
+      novos.push(tamanho);
+    });
+    itens.forEach((item, i) =>
+      variante.tamanhos.push({
+        id: gerarId("tam"),
+        tamanho: novos[i]!,
+        quantidade: item.quantidade,
+      }),
+    );
     recalcularProduto(produto);
     return { data: clonar(variante) };
   });

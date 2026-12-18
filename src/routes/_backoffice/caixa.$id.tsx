@@ -98,10 +98,13 @@ function ResumoItem({
   rotulo,
   valor,
   tom,
+  formato = "moeda",
 }: {
   rotulo: string;
   valor: number;
   tom?: "entrada" | "saida" | "destaque";
+  /** Fase 8.6 — `numero` para contagens (ex.: vendas com fiado). */
+  formato?: "moeda" | "numero";
 }) {
   const total = tom === "destaque";
   return (
@@ -124,7 +127,7 @@ function ResumoItem({
                 : "mt-1 text-xl font-semibold tabular-nums"
         }
       >
-        {formatarMoeda(valor)}
+        {formato === "numero" ? valor : formatarMoeda(valor)}
       </p>
     </div>
   );
@@ -369,6 +372,25 @@ function CaixaDetalhePage() {
                 />
               ))}
             </GrupoResumo>
+          ) : null}
+
+          {/* Fase 8.6 (C-09) — vendas no FIADO registradas neste caixa: a receber, FORA do saldo e da gaveta. */}
+          {caixa.fiado.quantidadeVendas > 0 ? (
+            <section aria-label="Vendas no fiado (a receber)">
+              <GrupoResumo titulo="Vendas no fiado (a receber)">
+                <ResumoItem
+                  rotulo="Vendas com fiado"
+                  valor={caixa.fiado.quantidadeVendas}
+                  formato="numero"
+                />
+                <ResumoItem rotulo="Valor financiado" valor={caixa.fiado.valorFinanciado} />
+                <ResumoItem rotulo="Ainda a receber" valor={caixa.fiado.saldoEmAberto} />
+              </GrupoResumo>
+              <p className="mt-2 text-xs text-muted-foreground">
+                O fiado não é entrada de caixa: não entra no saldo nem no dinheiro da gaveta. O
+                valor entra quando as parcelas são recebidas.
+              </p>
+            </section>
           ) : null}
         </CardContent>
       </Card>

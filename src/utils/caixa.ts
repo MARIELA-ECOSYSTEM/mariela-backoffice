@@ -83,7 +83,7 @@ export const OPCOES_ORDENACAO_CAIXA: { valor: OrdenacaoCaixa; label: string }[] 
 ];
 
 function faturamento(caixa: Caixa): number {
-  return caixa.resumo.totalVendas + caixa.resumo.recebimentos;
+  return caixa.resumo.totalVendas;
 }
 
 export function ordenarCaixas(caixas: Caixa[], ordem: OrdenacaoCaixa): Caixa[] {

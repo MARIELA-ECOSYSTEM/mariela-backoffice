@@ -41,3 +41,6 @@ export interface VendedorStatusPayload {
 export interface VendedorSenhaPayload {
   senha: string;
 }
+
+/** Fase 8.6 (D-10) — mesmo mínimo do backend (`SENHA_TAMANHO_MINIMO`) para a senha de acesso ao PDV. */
+export const SENHA_VENDEDOR_MINIMA = 8;

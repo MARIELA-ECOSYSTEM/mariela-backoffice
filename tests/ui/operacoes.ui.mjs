@@ -122,7 +122,8 @@ function novoCaixa() {
     fechamento: null,
     movimentacoes: [],
     vendas: [],
-    recebimentos: [],
+    // Fase 8.6 (C-06/C-09) — contrato atual do detalhe: `fiado` no lugar do antigo `recebimentos` (sempre vazio).
+    fiado: { quantidadeVendas: 0, valorFinanciado: 0, saldoEmAberto: 0 },
   };
 }
 
@@ -179,7 +180,6 @@ function comResumo(caixa, movimentos) {
     resumo: {
       valorAbertura: caixa.abertura.valorInicial,
       totalVendas: entradas,
-      recebimentos: 0,
       entradasManuais: 0,
       totalEntradas: entradas,
       saidasManuais: saidas,
@@ -242,8 +242,6 @@ function novaVenda() {
     temPromocao: false,
     temDesconto: false,
     formaPagamento: "FIADO",
-    totalParcelas: 3,
-    parcelasPagas: 0,
     status: "em_pagamento",
     observacao: "",
     itens: [
@@ -540,12 +538,162 @@ function criarBackend() {
         () => venda,
       );
     }
+    // Fase 8.6 (C-13) — relatório de contas a receber (resposta pronta do backend; o cálculo tem teste próprio).
+    if (metodo === "GET" && caminho === "/relatorios/contas-a-receber") {
+      return json(route, 200, { data: contasAReceber });
+    }
+    // Fase 8.6 (D-10) — troca da própria senha: 400 no campo quando a atual não confere (como o backend real).
+    if (metodo === "POST" && caminho === "/auth/senha") {
+      const c = corpo();
+      trocasDeSenha.push(c);
+      if (c.senhaAtual !== "senha-atual-ficticia") {
+        return json(route, 400, {
+          statusCode: 400,
+          code: "VALIDATION_ERROR",
+          message: "Dados inválidos.",
+          errors: [{ field: "senhaAtual", message: "A senha atual não confere." }],
+        });
+      }
+      return json(route, 200, { data: { sessoesRevogadas: 2 } });
+    }
+    if (metodo === "POST" && caminho === "/auth/logout")
+      return json(route, 200, { data: { ok: true } });
+    // Fase 8.6 — pendências de vendas (contrato do backend: listas por venda + ações idempotentes que devolvem a venda).
+    if (metodo === "GET" && caminho === "/vendas/restauracoes-estoque/pendentes") {
+      const vendas = new Set(pendencias.restauracoes.map((item) => item.vendaId));
+      return json(route, 200, {
+        data: {
+          totalVendas: vendas.size,
+          vendasListadas: vendas.size,
+          itens: pendencias.restauracoes,
+        },
+      });
+    }
+    if (metodo === "GET" && caminho === "/vendas/efeitos-pendentes") {
+      const vendas = new Set(pendencias.efeitos.map((item) => item.vendaId));
+      return json(route, 200, {
+        data: { totalVendas: vendas.size, vendasListadas: vendas.size, itens: pendencias.efeitos },
+      });
+    }
+    const acaoPendencia = caminho.match(
+      /^\/vendas\/([^/]+)\/(restauracao-estoque\/reconciliacao|efeitos-pendentes\/conclusao)$/,
+    );
+    if (metodo === "POST" && acaoPendencia) {
+      const [, vendaId, acao] = acaoPendencia;
+      acoesPendencias.push(`${acao}:${vendaId}`);
+      if (acao.startsWith("restauracao")) {
+        pendencias.restauracoes = pendencias.restauracoes.filter((i) => i.vendaId !== vendaId);
+      } else {
+        pendencias.efeitos = pendencias.efeitos.filter((i) => i.vendaId !== vendaId);
+      }
+      return json(route, 200, { data: venda });
+    }
     naoPrevistas.push(`${metodo} ${caminho}`);
     return json(route, 200, { data: [] });
   }
 
   const naoPrevistas = [];
-  return { produto, movimentos, venda, posts, gravados, comportamentos, naoPrevistas, atender };
+  /** Fase 8.6 — pendências servidas pelas rotas acima; os testes preenchem antes de abrir a página. */
+  const pendencias = { restauracoes: [], efeitos: [] };
+  const acoesPendencias = [];
+  const trocasDeSenha = [];
+  const contasAReceber = {
+    geradoEm: AGORA,
+    resumo: {
+      totalEmAberto: 150,
+      totalVencido: 50,
+      clientes: 2,
+      parcelasEmAberto: 3,
+      parcelasVencidas: 1,
+    },
+    clientes: [
+      {
+        clienteId: "cli-1",
+        clienteNome: "Cliente Atrasada",
+        totalEmAberto: 100,
+        totalVencido: 50,
+        parcelasEmAberto: 2,
+        parcelasVencidas: 1,
+        proximoVencimento: "2026-11-10T15:00:00.000Z",
+        vendas: [
+          {
+            vendaId: "venda-car-1",
+            codigo: "VENDA-2026-10-10-0001",
+            dataVenda: "2026-10-10T15:00:00.000Z",
+            saldo: 100,
+            parcelas: [
+              {
+                numero: 1,
+                total: 2,
+                vencimento: "2026-11-10T15:00:00.000Z",
+                valor: 50,
+                valorRecebido: 0,
+                saldo: 50,
+                situacao: "aberta",
+                vencida: true,
+                diasEmAtraso: 10,
+              },
+              {
+                numero: 2,
+                total: 2,
+                vencimento: "2026-12-10T15:00:00.000Z",
+                valor: 50,
+                valorRecebido: 0,
+                saldo: 50,
+                situacao: "aberta",
+                vencida: false,
+                diasEmAtraso: 0,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        clienteId: "cli-2",
+        clienteNome: "Cliente Em Dia",
+        totalEmAberto: 50,
+        totalVencido: 0,
+        parcelasEmAberto: 1,
+        parcelasVencidas: 0,
+        proximoVencimento: "2026-12-20T15:00:00.000Z",
+        vendas: [
+          {
+            vendaId: "venda-car-2",
+            codigo: "VENDA-2026-11-20-0009",
+            dataVenda: "2026-11-20T15:00:00.000Z",
+            saldo: 50,
+            parcelas: [
+              {
+                numero: 1,
+                total: 1,
+                vencimento: "2026-12-20T15:00:00.000Z",
+                valor: 50,
+                valorRecebido: 0,
+                saldo: 50,
+                situacao: "aberta",
+                vencida: false,
+                diasEmAtraso: 0,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  return {
+    trocasDeSenha,
+    produto,
+    caixa,
+    movimentos,
+    venda,
+    posts,
+    gravados,
+    comportamentos,
+    naoPrevistas,
+    pendencias,
+    acoesPendencias,
+    atender,
+  };
 }
 
 // ─── Infra: Vite + navegador ───────────────────────────────────────────────────────────────────────────────────────
@@ -1075,6 +1223,175 @@ describe("Fase 5.3 — formas de pagamento fechadas", () => {
       assert.match(texto, /PIX\s+R\$\s134,00/);
       assert.match(texto, /Cartão de crédito\s+R\$\s130,00/);
       assert.match(texto, /Cartão de débito\s+R\$\s130,00/);
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+describe("Fase 8.6 — pendências de vendas e fiado no caixa", () => {
+  test("C-08: lista estoque não devolvido e efeitos pendentes; cada ação chama a rota da venda e a linha some", async () => {
+    const s = await novaSessao();
+    s.backend.pendencias.restauracoes.push({
+      vendaId: "venda-pend-1",
+      vendaCodigo: "VENDA-2026-11-20-0001",
+      vendaStatus: "CANCELADA",
+      eventoId: "ev-1",
+      eventoTipo: "integral",
+      eventoDataHora: AGORA,
+      itemId: "item-1",
+      codProduto: "PRD-9001-AZUL-M",
+      nome: "Vestido Fictício",
+      quantidade: 2,
+      estado: "requer_intervencao",
+      tentativas: 3,
+      ultimaTentativaEm: AGORA,
+      proximaTentativaEm: null,
+      ultimaFalha: {
+        classe: "ReferenciaDeEstoqueAusenteErro",
+        codigo: "PRODUTO_EXCLUIDO_OU_INEXISTENTE",
+        mensagem: "O produto foi excluído ou não existe.",
+        em: AGORA,
+      },
+    });
+    for (const efeito of ["caixa", "agregados"]) {
+      s.backend.pendencias.efeitos.push({
+        vendaId: "venda-pend-2",
+        vendaCodigo: "VENDA-2026-11-20-0002",
+        vendaStatus: "CANCELADA",
+        clienteNome: "Cliente Fictícia",
+        eventoId: "ev-2",
+        eventoTipo: "integral",
+        efeito,
+        registradoEm: AGORA,
+      });
+    }
+    try {
+      await s.pagina.goto(`${BASE}/vendas/pendencias`);
+      const estoque = s.pagina.getByRole("region", { name: "Estoque não devolvido" });
+      const efeitos = s.pagina.getByRole("region", { name: "Cancelamentos com efeitos pendentes" });
+      await estoque.getByText("VENDA-2026-11-20-0001").waitFor({ timeout: 60_000 });
+      const textoEstoque = await estoque.innerText();
+      assert.match(textoEstoque, /Vestido Fictício/);
+      assert.match(textoEstoque, /Requer intervenção/i);
+      assert.match(textoEstoque, /O produto foi excluído ou não existe\./);
+      const textoEfeitos = await efeitos.innerText();
+      assert.match(textoEfeitos, /Cliente Fictícia/);
+      assert.match(textoEfeitos, /Lançamento no caixa/i);
+      assert.match(textoEfeitos, /Totais de cliente e vendedor/i);
+
+      await estoque
+        .getByRole("button", {
+          name: "Tentar de novo devolver o estoque da venda VENDA-2026-11-20-0001",
+        })
+        .click();
+      await estoque.getByText("Nenhuma devolução de estoque pendente").waitFor();
+      await efeitos
+        .getByRole("button", { name: "Concluir pendências da venda VENDA-2026-11-20-0002" })
+        .click();
+      await efeitos.getByText("Nenhum efeito pendente").waitFor();
+      assert.deepEqual(s.backend.acoesPendencias, [
+        "restauracao-estoque/reconciliacao:venda-pend-1",
+        "efeitos-pendentes/conclusao:venda-pend-2",
+      ]);
+      assert.deepEqual(s.backend.naoPrevistas, []);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("C-09: o caixa mostra as vendas no fiado à parte, sem somar ao dinheiro recebido", async () => {
+    const s = await novaSessao();
+    s.backend.caixa.fiado = { quantidadeVendas: 2, valorFinanciado: 450, saldoEmAberto: 300 };
+    try {
+      await s.abrirCaixa();
+      const secao = s.pagina.getByRole("region", { name: "Vendas no fiado (a receber)" });
+      await secao.waitFor();
+      const texto = await secao.innerText();
+      assert.match(texto, /Vendas com fiado\s+2/);
+      assert.match(texto, /Valor financiado\s+R\$\s450,00/);
+      assert.match(texto, /Ainda a receber\s+R\$\s300,00/);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("C-09: sem vendas no fiado, a seção não aparece", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirCaixa();
+      assert.equal(
+        await s.pagina.getByRole("region", { name: "Vendas no fiado (a receber)" }).count(),
+        0,
+      );
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("D-10: alterar a própria senha — senha atual errada aparece no campo; sucesso encerra a sessão e pede login", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirCaixa();
+      await s.pagina.getByRole("button", { name: "Menu do usuário" }).click();
+      await s.pagina.getByRole("menuitem", { name: "Alterar minha senha" }).click();
+      const d = s.dialogo();
+      await d.getByRole("heading", { name: "Alterar minha senha" }).waitFor();
+
+      // Validação local: nova curta e confirmação diferente — nada é enviado.
+      await d.locator("#senha-atual").fill("errada");
+      await d.locator("#senha-nova").fill("curta");
+      await d.locator("#senha-nova-confirmacao").fill("outra");
+      await d.getByRole("button", { name: "Alterar senha" }).click();
+      await d.getByText("A nova senha deve ter ao menos 8 caracteres.").waitFor();
+      assert.equal(s.backend.trocasDeSenha.length, 0);
+
+      // Recusa do backend no campo da senha atual; o diálogo continua aberto.
+      await d.locator("#senha-nova").fill("nova-senha-ficticia");
+      await d.locator("#senha-nova-confirmacao").fill("nova-senha-ficticia");
+      await d.getByRole("button", { name: "Alterar senha" }).click();
+      await d.getByText("A senha atual não confere.").waitFor();
+      assert.equal(s.backend.trocasDeSenha.length, 1);
+
+      await d.locator("#senha-atual").fill("senha-atual-ficticia");
+      await d.getByRole("button", { name: "Alterar senha" }).click();
+      await s.pagina.waitForURL(/\/login/, { timeout: 15_000 });
+      assert.deepEqual(s.backend.trocasDeSenha[1], {
+        senhaAtual: "senha-atual-ficticia",
+        novaSenha: "nova-senha-ficticia",
+      });
+      assert.equal(
+        await s.pagina.evaluate(() => localStorage.getItem("mariela.accessToken")),
+        null,
+        "a sessão local precisa ser encerrada",
+      );
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("C-13: contas a receber mostra o resumo, as parcelas vencidas e filtra só quem tem vencido", async () => {
+    const s = await novaSessao();
+    try {
+      await s.pagina.goto(`${BASE}/contas-a-receber`);
+      const resumo = s.pagina.getByRole("region", { name: "Resumo a receber" });
+      await resumo.waitFor({ timeout: 60_000 });
+      const textoResumo = await resumo.innerText();
+      assert.match(textoResumo, /Total em aberto\s+R\$\s150,00/i);
+      assert.match(textoResumo, /Vencido\s+R\$\s50,00/i);
+      assert.match(textoResumo, /A vencer\s+R\$\s100,00/i);
+
+      const lista = s.pagina.getByRole("list", { name: "Clientes com valores a receber" });
+      assert.equal(await lista.getByRole("listitem").count(), 2);
+      const atrasada = lista.getByRole("listitem", { name: "Cliente Atrasada" });
+      assert.match(await atrasada.innerText(), /Vencida há 10 dia\(s\)/i);
+
+      await s.pagina.getByLabel("Só clientes com parcelas vencidas").click();
+      await esperarAte(
+        async () => (await lista.getByRole("listitem").count()) === 1,
+        "filtro de vencidos",
+      );
+      assert.equal(await lista.getByRole("listitem", { name: "Cliente Em Dia" }).count(), 0);
     } finally {
       await s.encerrar();
     }

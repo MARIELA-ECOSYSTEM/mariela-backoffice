@@ -5,6 +5,7 @@
  * valores impede o Fast Refresh de atualizar o componente isoladamente (`react-refresh/only-export-components`).
  * Os tipos continuam definidos junto ao schema zod de cada diálogo (importação só de tipo, sem ciclo em runtime).
  */
+import { dataCivilNoFuso } from "@/utils/data-brasilia";
 import type { AdquirenteFormValues } from "./adquirente-dialog";
 import type { ClienteFormValues } from "./cliente-dialog";
 import type { FornecedorFormValues } from "./fornecedor-dialog";
@@ -46,17 +47,26 @@ export const FORNECEDOR_VALORES_PADRAO: FornecedorFormValues = {
   estado: "",
 };
 
-export const PERIODO_VALORES_PADRAO: PeriodoFormValues = {
-  nome: "",
-  descricao: "",
-  inicio: new Date().toISOString().slice(0, 10),
-  fim: new Date().toISOString().slice(0, 10),
-  ativo: true,
-  destaque: false,
-  banner: false,
-  fotoDestaque: "",
-  fotoBanner: "",
-};
+/**
+ * Fase 8.6 (D-07) — valores iniciais de coleção/campanha calculados AO ABRIR o formulário (antes eram fixados quando o
+ * módulo carregava: com o app aberto de um dia para o outro, "hoje" ficava no dia anterior) e no dia civil de
+ * Brasília (antes, `toISOString()` dava o dia de UTC — depois das 21h já era o dia seguinte).
+ */
+export function periodoValoresPadrao(agora: Date = new Date()): PeriodoFormValues {
+  const { ano, mes, dia } = dataCivilNoFuso(agora);
+  const hoje = `${ano}-${String(mes).padStart(2, "0")}-${String(dia).padStart(2, "0")}`;
+  return {
+    nome: "",
+    descricao: "",
+    inicio: hoje,
+    fim: hoje,
+    ativo: true,
+    destaque: false,
+    banner: false,
+    fotoDestaque: "",
+    fotoBanner: "",
+  };
+}
 
 export const VENDEDOR_VALORES_PADRAO: VendedorFormValues = {
   nome: "",

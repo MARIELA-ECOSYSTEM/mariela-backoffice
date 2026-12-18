@@ -163,7 +163,8 @@ export function detalharVenda(venda: VendaResumo, catalogo: Produto[]): VendaDet
       numero,
       total: totalParcelas,
       valor,
-      vencimento: somarDias(venda.dataVenda, (numero - 1) * 30),
+      // Fase 8.6 (C-10) — como o backend: a 1ª parcela vence 30 dias após a venda (a n-ésima, n × 30).
+      vencimento: somarDias(venda.dataVenda, numero * 30),
       pagoEm: null,
       formaPagamento: null,
       // Correção D2 — campos de conciliação (os derivados são recalculados abaixo).

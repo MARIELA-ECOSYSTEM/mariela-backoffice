@@ -1,6 +1,7 @@
 import { registerMock } from "./mock-transport";
 import { agora, db } from "./db";
 import { precoFinal } from "@/utils/produto";
+import { montarContasAReceber } from "@/utils/contas-a-receber";
 import type { RelatorioSerie, ResumoRelatorios } from "@/types/relatorio";
 
 function porCategoria(valorDe: (produtoIndex: number) => number): RelatorioSerie[] {
@@ -30,6 +31,10 @@ function cadastrosPorMes(): RelatorioSerie[] {
 
 /** Relatórios de demonstração derivados do catálogo mock (contrato: GET /relatorios/resumo). */
 export function registerRelatoriosMocks(): void {
+  // Fase 8.6 (C-13) — mesma regra do backend, sobre as vendas do mock.
+  registerMock("GET", "/relatorios/contas-a-receber", () => ({
+    data: montarContasAReceber(db.vendasDetalhes),
+  }));
   registerMock("GET", "/relatorios/resumo", () => {
     const produtos = db.produtos;
     const pecasEmEstoque = produtos.reduce((total, p) => total + p.quantidadeTotal, 0);

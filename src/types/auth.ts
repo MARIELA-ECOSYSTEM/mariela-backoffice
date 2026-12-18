@@ -26,3 +26,11 @@ export interface LoginResponse {
 
 /** Resposta de `POST /auth/refresh` — mesmo formato de `LoginResponse` (rotação: novo par de tokens a cada renovação). */
 export type RefreshResponse = LoginResponse;
+
+/** Fase 8.6 (D-10) — `POST /auth/senha`. Mesmos limites do backend (`SENHA_ADMIN_MINIMA`/`MAXIMA`). */
+export interface AlterarSenhaRequest {
+  senhaAtual: string;
+  novaSenha: string;
+}
+export const SENHA_ADMIN_MINIMA = 8;
+export const SENHA_ADMIN_MAXIMA = 200;

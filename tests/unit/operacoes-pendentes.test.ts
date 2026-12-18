@@ -273,7 +273,8 @@ describe("Mock API — recebimento repetido com a mesma chave", () => {
     const lista = await handleMockRequest<VendaDetalhe[]>({
       method: "GET",
       path: "/vendas",
-      params: {},
+      // Fase 8.6 (G-06) — o contrato é paginado; 100 é o limite máximo do backend.
+      params: { limit: 100 },
       body: undefined,
       token: "t",
     });

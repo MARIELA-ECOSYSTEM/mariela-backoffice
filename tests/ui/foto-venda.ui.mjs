@@ -115,8 +115,6 @@ function venda(id, codigo, itens) {
     temPromocao: false,
     temDesconto: false,
     formaPagamento: "PIX",
-    totalParcelas: 1,
-    parcelasPagas: 1,
     status: "concluida",
     observacao: "",
     itens,

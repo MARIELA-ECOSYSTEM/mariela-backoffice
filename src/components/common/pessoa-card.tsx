@@ -13,18 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-
-/** Iniciais para o avatar (no máximo duas letras). */
-function iniciais(nome: string): string {
-  const partes = nome
-    .trim()
-    .split(/\s+/)
-    .filter((parte) => parte.length > 0);
-  if (partes.length === 0) return "—";
-  const primeira = partes[0]![0] ?? "";
-  const ultima = partes.length > 1 ? (partes[partes.length - 1]![0] ?? "") : "";
-  return (primeira + ultima).toUpperCase();
-}
+import { iniciais } from "@/utils/format";
 
 export function AvatarPessoa({
   nome,

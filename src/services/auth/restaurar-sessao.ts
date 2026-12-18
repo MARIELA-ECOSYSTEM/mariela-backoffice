@@ -26,7 +26,7 @@ export type ResultadoRestauracao =
   | { tipo: "nao_validada"; motivo: "indisponivel" | "desconhecido"; erro: unknown };
 
 export async function restaurarSessao(): Promise<ResultadoRestauracao> {
-  // Fase 22.8.8.4 (M4): no desktop, a reconciliação com o Credential Manager pode restaurar o espelho legado — nenhum
+  // Fase 22.8.8.4 (M4) / 8.6: no desktop, a abertura carrega a sessão do Credential Manager para a memória — nenhum
   // token é lido antes dela terminar (na web resolve na hora).
   await aguardarSessaoPreparada();
   if (!getToken()) return { tipo: "sem_sessao" };

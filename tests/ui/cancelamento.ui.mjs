@@ -172,8 +172,6 @@ function novaVenda(id, codigo) {
     temPromocao: false,
     temDesconto: false,
     formaPagamento: "PIX",
-    totalParcelas: 1,
-    parcelasPagas: 1,
     status: "concluida",
     observacao: "",
     itens: [item("item-1", 3, 100), item("item-2", 1, 150)],

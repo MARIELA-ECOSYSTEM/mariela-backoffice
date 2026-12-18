@@ -12,7 +12,7 @@ import type { GrupoFacetaDef } from "@/lib/filtros/facetas";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { PeriodoCard } from "@/components/cadastros/periodo-card";
 import { PeriodoDialog, type PeriodoFormValues } from "@/components/cadastros/periodo-dialog";
-import { PERIODO_VALORES_PADRAO } from "@/components/cadastros/valores-padrao";
+import { periodoValoresPadrao } from "@/components/cadastros/valores-padrao";
 import {
   useAlterarStatusColecao,
   useAtualizarColecao,
@@ -120,6 +120,9 @@ function ColecoesPage() {
 
   // Fase 8.3 (F-08) — memorizado por registro em edição (padrão de clientes, Etapa 6.1): sem isto, o re-render da
   // falha da gravação recriava a referência e o `form.reset` do diálogo apagava os dados e os erros de campo.
+  // Fase 8.6 (D-07) — valores de um cadastro NOVO, recalculados a cada abertura (o "hoje" não fica preso ao
+  // carregamento da tela).
+  const [padraoNovo, setPadraoNovo] = useState<PeriodoFormValues>(() => periodoValoresPadrao());
   const valoresIniciais = useMemo<PeriodoFormValues>(
     () =>
       emEdicao
@@ -134,11 +137,12 @@ function ColecoesPage() {
             fotoDestaque: emEdicao.fotoDestaque ?? "",
             fotoBanner: emEdicao.fotoBanner ?? "",
           }
-        : PERIODO_VALORES_PADRAO,
-    [emEdicao],
+        : padraoNovo,
+    [emEdicao, padraoNovo],
   );
 
   function abrirNova() {
+    setPadraoNovo(periodoValoresPadrao());
     setEmEdicao(null);
     setDialogAberto(true);
   }

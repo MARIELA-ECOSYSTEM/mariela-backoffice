@@ -145,10 +145,8 @@ export interface FechamentoCaixa {
 /** Consolidação financeira do caixa — sempre calculada pela camada de dados. */
 export interface ResumoCaixa {
   valorAbertura: number;
-  /** Recebido à vista nas vendas do caixa. */
+  /** Tudo o que entrou de vendas neste caixa: à vista, recebimentos posteriores e baixas de parcela. */
   totalVendas: number;
-  /** Baixas de parcelas recebidas neste caixa. */
-  recebimentos: number;
   entradasManuais: number;
   totalEntradas: number;
   saidasManuais: number;
@@ -191,33 +189,23 @@ export interface Caixa {
 }
 
 /**
- * Etapa 18.2 (backend) / 18.6 (frontend) — o conceito de "recebimento" como
- * tipo de movimento distinto de "venda" foi abolido do domínio do Caixa; o
- * backend sempre devolve `CaixaDetalhe.recebimentos` vazio (ver
- * `CaixaDetalheResposta.recebimentos: never[]` em `caixas.service.ts`).
- * Este tipo NÃO é reintroduzido como conceito de domínio — só tipa o campo
- * (sempre vazio) da resposta. Fase 8.3 (F-11): nenhuma tela o lê mais — o
- * card "Recebimentos de fiado" de `caixa.$id.tsx` foi removido.
+ * Fase 8.6 (C-09) — FIADO das vendas registradas no caixa (não canceladas): INFORMATIVO, a receber. Não entra em
+ * `totalVendas`, no saldo nem na gaveta (FIADO não é entrada de caixa). Fase 8.6 (C-06): o antigo
+ * `recebimentos` (sempre vazio desde a Etapa 18.2) saiu do contrato.
  */
-export interface ItemRecebimentoLegado {
-  id: string;
-  dataHora: string;
-  vendaId: string;
-  vendaCodigo: string;
-  clienteNome: string;
-  parcelaNumero: number;
-  parcelaTotal: number;
-  vencimento: string;
-  valor: number;
-  formaPagamento: string;
-  responsavelNome: string;
+export interface ResumoFiadoCaixa {
+  quantidadeVendas: number;
+  /** Soma das parcelas do FIADO dessas vendas (o valor financiado na venda). */
+  valorFinanciado: number;
+  /** Quanto desse valor ainda falta receber hoje. */
+  saldoEmAberto: number;
 }
 
 export interface CaixaDetalhe extends Caixa {
   movimentacoes: MovimentacaoCaixa[];
+  /** Vendas do caixa, inclusive as 100% FIADO (que não movimentam o caixa). */
   vendas: VendaResumo[];
-  /** Sempre `[]` na prática (ver `ItemRecebimentoLegado`). */
-  recebimentos: ItemRecebimentoLegado[];
+  fiado: ResumoFiadoCaixa;
 }
 
 export interface CaixaEstatisticas {
@@ -227,7 +215,6 @@ export interface CaixaEstatisticas {
   entradasHoje: number;
   saidasHoje: number;
   vendasHoje: number;
-  recebimentosHoje: number;
   devolucoesHoje: number;
   saldoEsperadoAtual: number;
   diferencaAcumulada: number;
