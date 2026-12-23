@@ -16,8 +16,9 @@ import { GaleriaProduto } from "@/components/produtos/galeria-produto";
 import { GerenciarVariantes } from "@/components/produtos/gerenciar-variantes";
 import { useDefinirPromocao, useExcluirProduto, useProduto } from "@/hooks/use-produtos";
 import { useCampanhas, useColecoes, useFornecedores } from "@/hooks/use-cadastros";
-import { formatarData, formatarMoeda, formatarPercentual, pluralizar } from "@/utils/format";
-import { lucroFinal, precoFinal } from "@/utils/produto";
+import { formatarData, formatarMoeda, pluralizar } from "@/utils/format";
+import { precoFinal, rotuloCustoDoLote, situacaoExclusao } from "@/utils/produto";
+import { useContadoresProduto } from "@/hooks/use-estoque";
 import { fotoDaVariante } from "@/utils/galeria";
 import { ImagemComReserva } from "@/components/produtos/fotos/galeria-fotos-produto";
 import { mensagemDeErro } from "@/services/api/client";
@@ -30,12 +31,12 @@ export const Route = createFileRoute("/_backoffice/produtos/$id/")({
       { title: "Detalhes do produto — MARIELA Backoffice" },
       {
         name: "description",
-        content: "Galeria, preços, lucro, margem, estoque por cor e tamanho e variantes.",
+        content: "Galeria, preço, origem e custo do lote, estoque por cor e tamanho e variantes.",
       },
       { property: "og:title", content: "Detalhes do produto — MARIELA Backoffice" },
       {
         property: "og:description",
-        content: "Galeria, preços, lucro, margem, estoque por cor e tamanho e variantes.",
+        content: "Galeria, preço, origem e custo do lote, estoque por cor e tamanho e variantes.",
       },
     ],
   }),
@@ -75,6 +76,85 @@ function LinhaValor({
         {valor}
       </span>
     </div>
+  );
+}
+
+/**
+ * Aquisições — origem do lote (aquisição ou abertura de estoque), custo com a classificação e os contadores derivados
+ * do histórico de movimentações. O custo é informativo: só muda pela aquisição (real) ou na abertura.
+ */
+function OrigemECusto({
+  produto,
+  custo,
+  exclusao,
+}: {
+  produto: Produto;
+  custo: ReturnType<typeof rotuloCustoDoLote>;
+  exclusao: ReturnType<typeof situacaoExclusao>;
+}) {
+  const contadores = useContadoresProduto(produto.id);
+  const totais = contadores.data?.totais;
+  const rotuloClassificacao = {
+    real: "Real",
+    estimado: "Estimado (preço ÷ 2,4)",
+    desconhecido: "Desconhecido",
+  }[custo.classificacao];
+  return (
+    <Card className="shadow-card">
+      <CardHeader>
+        <CardTitle className="font-display text-xl">Origem e custo</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-sm text-muted-foreground">Origem</span>
+          {produto.aquisicaoId ? (
+            <Link
+              to="/aquisicoes/$id"
+              params={{ id: produto.aquisicaoId }}
+              className="text-sm text-primary underline-offset-4 hover:underline"
+            >
+              Aquisição
+            </Link>
+          ) : (
+            <span className="text-sm">Abertura de estoque</span>
+          )}
+        </div>
+        <LinhaValor
+          label="Custo unitário"
+          valor={produto.custo?.unitario != null ? formatarMoeda(produto.custo.unitario) : "—"}
+        />
+        <LinhaValor label="Classificação" valor={rotuloClassificacao} />
+        {produto.reconstruidoEm ? (
+          <LinhaValor label="Reconstruído em" valor={formatarData(produto.reconstruidoEm)} />
+        ) : null}
+        {exclusao ? (
+          <p
+            className={exclusao.apto ? "text-sm text-destructive" : "text-sm text-muted-foreground"}
+          >
+            {exclusao.texto}
+          </p>
+        ) : null}
+        <Separator />
+        {contadores.isLoading ? (
+          <p className="text-sm text-muted-foreground">Carregando contadores…</p>
+        ) : contadores.isError || !totais ? (
+          <p className="text-sm text-muted-foreground">Contadores indisponíveis.</p>
+        ) : (
+          <div className="space-y-1.5">
+            <LinhaValor label="Adquirida" valor={String(totais.adquirida)} />
+            <LinhaValor label="Vendida" valor={String(totais.vendida)} />
+            <LinhaValor label="Devolvida" valor={String(totais.devolvida)} />
+            {totais.outrasEntradas ? (
+              <LinhaValor label="Outras entradas" valor={String(totais.outrasEntradas)} />
+            ) : null}
+            {totais.outrasSaidas ? (
+              <LinhaValor label="Outras saídas" valor={String(totais.outrasSaidas)} />
+            ) : null}
+            <LinhaValor label="Disponível" valor={String(totais.disponivel)} destaque />
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -208,9 +288,8 @@ function ProdutoDetalhePage() {
   const campanha = campanhas?.find((item) => item.id === produto.campanhaId)?.nome ?? "—";
   const fornecedor = fornecedores?.find((item) => item.id === produto.fornecedorId)?.nome ?? "—";
   const preco = precoFinal(produto);
-  const lucro = lucroFinal(produto);
-  // Consome o valor já calculado pela API em vez de duplicar a regra de negócio.
-  const margem = produto.margemLucro;
+  const custo = rotuloCustoDoLote(produto);
+  const exclusao = situacaoExclusao(produto);
 
   return (
     <Page
@@ -294,10 +373,9 @@ function ProdutoDetalhePage() {
           <div className="space-y-6">
             <Card className="shadow-card">
               <CardHeader>
-                <CardTitle className="font-display text-xl">Financeiro</CardTitle>
+                <CardTitle className="font-display text-xl">Preço</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <LinhaValor label="Custo" valor={formatarMoeda(produto.precoCusto)} />
                 <LinhaValor
                   label={produto.ehPromocao ? "Preço normal" : "Venda"}
                   valor={formatarMoeda(produto.precoVenda)}
@@ -311,18 +389,10 @@ function ProdutoDetalhePage() {
                 ) : null}
                 <Separator />
                 <LinhaValor label="Preço vigente" valor={formatarMoeda(preco)} destaque />
-                <LinhaValor label="Lucro" valor={formatarMoeda(lucro)} />
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="text-sm text-muted-foreground">Margem</span>
-                  <Badge
-                    variant="outline"
-                    className="border-primary/25 bg-primary-soft/50 tabular-nums text-primary"
-                  >
-                    {formatarPercentual(margem)}
-                  </Badge>
-                </div>
               </CardContent>
             </Card>
+
+            <OrigemECusto produto={produto} custo={custo} exclusao={exclusao} />
 
             <Card className="shadow-card">
               <CardHeader>

@@ -6,6 +6,7 @@ import type {
   PaginaMovimentacoes,
   ResumoEstoqueProduto,
   SaidaEstoqueRequest,
+  ContadoresProduto,
 } from "@/types/estoque";
 import type { Produto } from "@/types/produto";
 import type { FiltroDisponibilidade } from "@/types/produto";
@@ -30,6 +31,13 @@ export const estoqueApi = {
     const { data } = await apiClient.post<Produto>("/estoque/saida", payload);
     return data;
   },
+  /** Aquisições — contadores por variante/tamanho (adquirida, vendida, devolvida, saídas), do histórico. */
+  async contadores(produtoId: string): Promise<ContadoresProduto> {
+    const { data } = await apiClient.get<ContadoresProduto>(
+      `/estoque/produtos/${produtoId}/contadores`,
+    );
+    return data;
+  },
   /** Fase 8.3 (F-05) — histórico paginado do ledger (somente leitura), mais recentes primeiro. */
   async movimentacoes(filtros: FiltrosMovimentacoes): Promise<PaginaMovimentacoes> {
     const { data, meta } = await apiClient.get<MovimentacaoEstoque[]>("/estoque/movimentacoes", {
@@ -38,6 +46,8 @@ export const estoqueApi = {
         varianteId: filtros.varianteId,
         tamanhoId: filtros.tamanhoId,
         tipo: filtros.tipo,
+        origem: filtros.origem,
+        aquisicaoId: filtros.aquisicaoId,
         de: filtros.de,
         ate: filtros.ate,
         page: filtros.page,

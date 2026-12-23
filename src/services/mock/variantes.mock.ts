@@ -1,3 +1,4 @@
+import { congelarCustoDeAberturaMock, registrarNoLedger } from "./estoque.mock";
 import { registerMock } from "./mock-transport";
 import { ApiError } from "@/types/api";
 import type { ApiFieldError } from "@/types/api";
@@ -49,6 +50,19 @@ function validarRegraTamanhoUnico(variante: Variante, tamanho: string): void {
   const conflito = conflitoTamanhoUnico(tamanhosDaVariante(variante), tamanho);
   if (conflito)
     throw ApiError.validation("Dados inválidos.", [{ field: "tamanho", message: conflito }]);
+}
+
+/** Aquisições — produto de aquisição recebe estoque só pela aquisição (espelho do backend: 422). */
+function recusarSaldoInicialDeAquisicao(produto: Produto, quantidade: number): void {
+  if (!produto.aquisicaoId || quantidade <= 0) return;
+  const mensagem =
+    "Este produto pertence a uma aquisição: as quantidades entram pela aquisição. Cadastre o tamanho com quantidade 0 ou edite a aquisição.";
+  throw new ApiError({
+    statusCode: 422,
+    code: "VALIDATION_ERROR",
+    message: mensagem,
+    errors: [{ field: "quantidade", message: mensagem }],
+  });
 }
 
 export function registerVariantesMocks(): void {
@@ -131,12 +145,21 @@ export function registerVariantesMocks(): void {
     }
 
     validarRegraTamanhoUnico(variante, tamanho);
+    recusarSaldoInicialDeAquisicao(produto, payload.quantidade);
+    if (payload.quantidade > 0) congelarCustoDeAberturaMock(produto, payload.custoAbertura);
 
-    variante.tamanhos.push({
-      id: gerarId("tam"),
-      tamanho,
-      quantidade: payload.quantidade,
-    });
+    const novo = { id: gerarId("tam"), tamanho, quantidade: payload.quantidade };
+    variante.tamanhos.push(novo);
+    if (novo.quantidade > 0)
+      registrarNoLedger(
+        "entrada",
+        produto.id,
+        variante.id,
+        novo,
+        novo.quantidade,
+        "Abertura de estoque",
+        { origem: "abertura" },
+      );
     recalcularProduto(produto);
     return { data: clonar(variante) };
   });
@@ -188,13 +211,27 @@ export function registerVariantesMocks(): void {
         throw ApiError.validation("Dados inválidos.", [{ field: campo, message: conflito }]);
       novos.push(tamanho);
     });
-    itens.forEach((item, i) =>
-      variante.tamanhos.push({
-        id: gerarId("tam"),
-        tamanho: novos[i]!,
-        quantidade: item.quantidade,
-      }),
-    );
+    const somaInicial = itens.reduce((total, item) => total + item.quantidade, 0);
+    recusarSaldoInicialDeAquisicao(produto, somaInicial);
+    if (somaInicial > 0)
+      congelarCustoDeAberturaMock(
+        produto,
+        ((body ?? {}) as AdicionarTamanhosLoteRequest).custoAbertura,
+      );
+    itens.forEach((item, i) => {
+      const novo = { id: gerarId("tam"), tamanho: novos[i]!, quantidade: item.quantidade };
+      variante.tamanhos.push(novo);
+      if (novo.quantidade > 0)
+        registrarNoLedger(
+          "entrada",
+          produto.id,
+          variante.id,
+          novo,
+          novo.quantidade,
+          "Abertura de estoque",
+          { origem: "abertura" },
+        );
+    });
     recalcularProduto(produto);
     return { data: clonar(variante) };
   });

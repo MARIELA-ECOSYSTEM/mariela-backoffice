@@ -6,6 +6,7 @@
  */
 
 import type { Produto } from "@/types/produto";
+import { aptoParaExclusaoEm } from "@/utils/produto";
 import { valoresUnicos, type FacetaServidor } from "./facetas-servidor";
 
 export const FACETAS_PRODUTO = {
@@ -20,6 +21,8 @@ export const FACETAS_PRODUTO = {
 
 export const COM_ESTOQUE = "com_estoque";
 export const SEM_ESTOQUE = "sem_estoque";
+/** Aquisições — zerados há 7 dias (ou nunca estocados, sem aquisição, cadastrados há 7 dias). O backend decide. */
+export const APTOS_EXCLUSAO = "aptos_exclusao";
 export const EM_PROMOCAO = "promocao";
 export const SEM_PROMOCAO = "sem_promocao";
 export const EH_NOVIDADE = "novidade";
@@ -48,9 +51,15 @@ export const facetasProduto: FacetaServidor<Produto>[] = [
   },
   {
     id: FACETAS_PRODUTO.estoque,
-    valores: () => [COM_ESTOQUE, SEM_ESTOQUE],
-    corresponde: (produto, valor) =>
-      valor === COM_ESTOQUE ? produto.quantidadeTotal > 0 : produto.quantidadeTotal === 0,
+    valores: () => [COM_ESTOQUE, SEM_ESTOQUE, APTOS_EXCLUSAO],
+    corresponde: (produto, valor) => {
+      if (valor === COM_ESTOQUE) return produto.quantidadeTotal > 0;
+      if (valor === APTOS_EXCLUSAO) {
+        const apto = aptoParaExclusaoEm(produto);
+        return apto !== null && apto.getTime() <= Date.now();
+      }
+      return produto.quantidadeTotal === 0;
+    },
   },
   {
     id: FACETAS_PRODUTO.promocao,

@@ -8,6 +8,7 @@ import {
   Landmark,
   LayoutDashboard,
   Megaphone,
+  PackagePlus,
   Settings,
   ShoppingBag,
   Sparkles,
@@ -37,6 +38,7 @@ export const NAV_GRUPOS: NavGrupo[] = [
     titulo: "Catálogo",
     itens: [
       { label: "Produtos", to: "/produtos", icon: Tags },
+      { label: "Aquisições", to: "/aquisicoes", icon: PackagePlus },
       { label: "Estoque", to: "/estoque", icon: Boxes },
       { label: "Coleções", to: "/colecoes", icon: Sparkles },
       { label: "Campanhas", to: "/campanhas", icon: Megaphone },

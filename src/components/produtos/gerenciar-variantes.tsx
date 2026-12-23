@@ -116,6 +116,7 @@ export function GerenciarVariantes({ produto }: { produto: Produto }) {
 
       <TamanhoDialog
         produtoId={produto.id}
+        produto={produto}
         variante={tamanhoVariante}
         open={tamanhoVariante !== null}
         onOpenChange={(aberto) => {

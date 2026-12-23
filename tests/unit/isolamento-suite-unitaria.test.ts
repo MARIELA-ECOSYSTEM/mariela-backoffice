@@ -25,7 +25,6 @@ const pedir = <T>(method: "GET" | "POST", path: string, body?: unknown) =>
 const cadastro = (nome: string) => ({
   nome,
   categoria: "Vestidos",
-  precoCusto: 50,
   precoVenda: 130,
   ehNovidade: false,
 });

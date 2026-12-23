@@ -1,3 +1,5 @@
+import type { CustoAbertura } from "./produto";
+
 export interface TamanhoVariante {
   id: string;
   tamanho: string;
@@ -31,11 +33,14 @@ export type AtualizarVarianteRequest = CriarVarianteRequest;
 export interface AdicionarTamanhoRequest {
   tamanho: string;
   quantidade: number;
+  /** Aquisições — custo da abertura (só na 1ª entrada de produto sem aquisição; padrão estimado). */
+  custoAbertura?: CustoAbertura | undefined;
 }
 
 /** Fase 8.6 (A-03) — `POST /produtos/:id/variantes/:varianteId/tamanhos/lote`: todos entram, ou nenhum. */
 export interface AdicionarTamanhosLoteRequest {
-  tamanhos: AdicionarTamanhoRequest[];
+  tamanhos: Omit<AdicionarTamanhoRequest, "custoAbertura">[];
+  custoAbertura?: CustoAbertura | undefined;
 }
 
 /** Mesmo limite do backend (`LIMITE_TAMANHOS_POR_LOTE`). */

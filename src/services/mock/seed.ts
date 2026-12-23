@@ -10,7 +10,6 @@ import type { Colecao } from "@/types/colecao";
 import type { Campanha } from "@/types/campanha";
 import type { Adquirente } from "@/types/adquirente";
 import { formatarCodigo } from "@/lib/codigos";
-import { calcularMargem } from "@/utils/produto";
 import vestido1 from "@/assets/produtos/vestido-1.jpg";
 import vestido2 from "@/assets/produtos/vestido-2.jpg";
 import blusa1 from "@/assets/produtos/blusa-1.jpg";
@@ -514,8 +513,6 @@ export function seedProdutos(): Produto[] {
         : [],
     );
     const quantidadeTotal = variantes.reduce((total, v) => total + v.quantidadeVariante, 0);
-    const precoVigente =
-      seed.promocao && seed.precoPromocional ? seed.precoPromocional : seed.venda;
 
     return {
       id: `prd_${String(indexProduto + 1).padStart(3, "0")}`,
@@ -526,8 +523,10 @@ export function seedProdutos(): Produto[] {
       colecaoId: seed.colecaoId ?? null,
       campanhaId: seed.campanhaId ?? null,
       fornecedorId: seed.fornecedorId ?? null,
-      precoCusto: seed.custo,
-      margemLucro: calcularMargem(seed.custo, precoVigente),
+      // Demonstração: produtos de abertura de estoque, com o custo informado como real.
+      aquisicaoId: null,
+      custo: { unitario: seed.custo, classificacao: "real", definidoEm: iso(seed.criadoDiasAtras) },
+      reconstruidoEm: null,
       precoVenda: seed.venda,
       ehNovidade: seed.novidade ?? false,
       ehPromocao: seed.promocao ?? false,

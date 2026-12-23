@@ -24,7 +24,6 @@ function mensagens(resultado: {
 const produtoValido = {
   nome: "Vestido",
   categoria: "Vestidos",
-  precoCusto: "50.5",
   precoVenda: "100",
   ehNovidade: false,
 };
@@ -33,12 +32,18 @@ describe("produtoSchema (zod 4)", () => {
   it("coage texto numérico para number e aplica trim", () => {
     const r = produtoSchema.safeParse({ ...produtoValido, nome: "  Vestido  " });
     expect(r.success).toBe(true);
-    expect(r.data).toMatchObject({ nome: "Vestido", precoCusto: 50.5, precoVenda: 100 });
+    expect(r.data).toMatchObject({ nome: "Vestido", precoVenda: 100 });
+  });
+
+  it("Aquisições: o cadastro não tem custo nem margem (o custo é do lote)", () => {
+    const r = produtoSchema.safeParse({ ...produtoValido, precoCusto: "50" });
+    expect(r.success).toBe(true);
+    expect(r.data).not.toHaveProperty("precoCusto");
   });
 
   it("texto não numérico: 'Informe um valor.' (erro de tipo)", () => {
-    expect(mensagens(produtoSchema.safeParse({ ...produtoValido, precoCusto: "abc" }))).toEqual({
-      precoCusto: "Informe um valor.",
+    expect(mensagens(produtoSchema.safeParse({ ...produtoValido, precoVenda: "abc" }))).toEqual({
+      precoVenda: "Informe um valor.",
     });
   });
 
@@ -46,16 +51,16 @@ describe("produtoSchema (zod 4)", () => {
     expect(mensagens(produtoSchema.safeParse({ ...produtoValido, precoVenda: 0 }))).toEqual({
       precoVenda: "Preço de venda deve ser maior que zero.",
     });
-    expect(mensagens(produtoSchema.safeParse({ ...produtoValido, precoCusto: "" }))).toEqual({
-      precoCusto: "Preço de custo deve ser maior que zero.",
+    expect(mensagens(produtoSchema.safeParse({ ...produtoValido, precoVenda: "" }))).toEqual({
+      precoVenda: "Preço de venda deve ser maior que zero.",
     });
   });
 
   it("mais de 2 casas decimais: mensagem própria", () => {
     expect(
-      mensagens(produtoSchema.safeParse({ ...produtoValido, precoCusto: "10.123" })),
+      mensagens(produtoSchema.safeParse({ ...produtoValido, precoVenda: "10.123" })),
     ).toMatchObject({
-      precoCusto: "Informe um valor com até 2 casas decimais.",
+      precoVenda: "Informe um valor com até 2 casas decimais.",
     });
   });
 

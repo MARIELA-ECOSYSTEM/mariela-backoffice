@@ -74,7 +74,9 @@ export interface FornecedorHistoricoItem {
   codProduto: string;
   vinculadoEm: string;
   desvinculadoEm: string | null;
-  precoCusto: number;
+  /** Aquisições — custo do lote (pode ser desconhecido) e a classificação. */
+  custoUnitario: number | null;
+  custoClassificacao: "real" | "estimado" | "desconhecido";
   precoVenda: number;
   situacao: SituacaoVinculo;
 }

@@ -86,4 +86,6 @@ export const contextoOperacao = {
   baixaParcela: (vendaId: string, parcelaId: string) => `venda:baixa:${vendaId}:${parcelaId}`,
   /** Fase 8.3 (DT-02) — cadastro de produto: no máximo UMA operação de criação pendente por vez. */
   criarProduto: () => "produto:criar",
+  /** Aquisições — criação do rascunho (a mesma chave devolve o mesmo rascunho). */
+  criarAquisicao: () => "aquisicao:criar",
 };

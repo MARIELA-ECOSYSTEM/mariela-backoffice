@@ -9,7 +9,7 @@ import type { Campanha } from "@/types/campanha";
 import type { VendaDetalhe, VendaResumo } from "@/types/venda";
 import type { Caixa, MovimentacaoCaixa } from "@/types/caixa";
 import type { Adquirente } from "@/types/adquirente";
-import { calcularMargem, precoFinal } from "@/utils/produto";
+import { precoFinal } from "@/utils/produto";
 import {
   seedAdquirentes,
   seedCampanhas,
@@ -140,16 +140,13 @@ export function recalcularProduto(produto: Produto): Produto {
   const anterior = produto.quantidadeTotal;
   produto.quantidadeTotal = produto.variantes.reduce((total, v) => total + v.quantidadeVariante, 0);
 
-  if (produto.quantidadeTotal === 0 && (anterior > 0 || !produto.estoqueZeradoEm)) {
-    produto.estoqueZeradoEm = produto.estoqueZeradoEm ?? agora();
-    if (anterior > 0) produto.estoqueZeradoEm = agora();
-  }
+  // Mesma regra do backend: o relógio dos 7 dias começa quando o saldo CHEGA a zero (nunca estocado: fica nulo).
+  if (produto.quantidadeTotal === 0 && anterior > 0) produto.estoqueZeradoEm = agora();
   if (produto.quantidadeTotal > 0) produto.estoqueZeradoEm = null;
 
-  produto.margemLucro = calcularMargem(produto.precoCusto, precoFinal(produto));
   produto.atualizadoEm = agora();
   return produto;
 }
 
 /** Regras de preço vivem em `@/utils/produto` — o mock apenas reutiliza. */
-export { calcularMargem, precoFinal };
+export { precoFinal };

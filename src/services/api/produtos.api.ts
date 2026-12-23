@@ -7,6 +7,7 @@ import type {
   ProdutoFiltros,
   ProdutoPayload,
   PromocaoRequest,
+  ResultadoExclusaoEmLote,
 } from "@/types/produto";
 
 export interface ListaProdutos {
@@ -56,8 +57,21 @@ export const produtosApi = {
     return data;
   },
 
+  /** Aquisições — exclusão FÍSICA (7 dias zerado). Bloqueios chegam como 409 com `detalhes.motivo`. */
   async excluir(id: string): Promise<void> {
     await apiClient.delete<{ id: string }>(`/produtos/${id}`);
+  },
+
+  /** Aquisições — exclusão em lote (até 25 ids por requisição; uma transação por produto). */
+  async excluirEmLote(ids: string[]): Promise<ResultadoExclusaoEmLote> {
+    const { data } = await apiClient.post<ResultadoExclusaoEmLote>("/produtos/exclusao", { ids });
+    return data;
+  },
+
+  /** Aquisições — ação EXPLÍCITA de aplicar um preço de venda (ex.: o sugerido de uma aquisição). */
+  async definirPrecoVenda(id: string, precoVenda: number): Promise<Produto> {
+    const { data } = await apiClient.patch<Produto>(`/produtos/${id}/preco-venda`, { precoVenda });
+    return data;
   },
 
   async definirNovidade(id: string, payload: NovidadeRequest): Promise<Produto> {

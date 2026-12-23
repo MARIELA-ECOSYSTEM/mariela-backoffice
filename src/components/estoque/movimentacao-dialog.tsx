@@ -34,7 +34,13 @@ import {
   operacaoPendente,
   type OperacaoPendente,
 } from "@/utils/operacao-pendente";
-import type { Produto } from "@/types/produto";
+import type { CustoAbertura, Produto } from "@/types/produto";
+import { EscolhaCustoAbertura } from "@/components/produtos/escolha-custo-abertura";
+import {
+  CUSTO_ABERTURA_PADRAO,
+  custoAberturaDoEstado,
+  pedeCustoAbertura,
+} from "@/utils/custo-abertura";
 import type { Variante } from "@/types/variante";
 
 export type TipoMovimentacao = "entrada" | "saida";
@@ -44,6 +50,8 @@ interface MovimentoEstoque {
   tamanhoId: string;
   quantidade: number;
   motivo: string;
+  /** Aquisições — fixado na operação (reenvio usa o mesmo). */
+  custoAbertura?: CustoAbertura | undefined;
 }
 
 /** Campos cujo nome no backend (`ApiFieldError.field`) corresponde exatamente ao campo do formulário. */
@@ -75,10 +83,13 @@ export function MovimentacaoDialog({
   // servidor) continua pendente mesmo se o diálogo for fechado: ao reabrir, só é possível reenviá-la ou descartá-la.
   const contexto = variante ? contextoOperacao.estoque(tipo, produto.id, variante.id) : null;
   const [pendente, setPendente] = useState<OperacaoPendente<MovimentoEstoque> | null>(null);
+  const [custo, setCusto] = useState(CUSTO_ABERTURA_PADRAO);
+  const exigeCusto = !ehSaida && pedeCustoAbertura(produto);
 
   useEffect(() => {
     if (!open) return;
     form.reset({ tamanhoId: "", quantidade: 1, motivo: "" });
+    setCusto(CUSTO_ABERTURA_PADRAO);
     setPendente(contexto ? operacaoPendente<MovimentoEstoque>(contexto) : null);
   }, [open, form, contexto]);
 
@@ -89,13 +100,17 @@ export function MovimentacaoDialog({
     if (!variante || !contexto) return;
     const operacao = iniciarOperacao(contexto, movimento);
     if (!operacao) return; // envio desta operação ainda em andamento
-    const { tamanhoId, quantidade, motivo } = operacao.payload;
+    const { tamanhoId, quantidade, motivo, custoAbertura } = operacao.payload;
     const base = { produtoId: produto.id, varianteId: variante.id, tamanhoId, quantidade };
     try {
       if (ehSaida) {
         await saida.mutateAsync({ ...base, motivo, idempotencyKey: operacao.chave });
       } else {
-        await entrada.mutateAsync({ ...base, idempotencyKey: operacao.chave });
+        await entrada.mutateAsync({
+          ...base,
+          idempotencyKey: operacao.chave,
+          ...(custoAbertura ? { custoAbertura } : {}),
+        });
       }
       concluirOperacao(contexto);
       setPendente(null);
@@ -120,10 +135,20 @@ export function MovimentacaoDialog({
       form.setError("motivo", { message: "Motivo é obrigatório." });
       return;
     }
+    let custoAbertura: CustoAbertura | undefined;
+    if (exigeCusto) {
+      const escolha = custoAberturaDoEstado(custo);
+      if (typeof escolha === "string") {
+        toast.error(escolha);
+        return;
+      }
+      custoAbertura = escolha;
+    }
     await enviar({
       tamanhoId: values.tamanhoId,
       quantidade: values.quantidade,
       motivo: ehSaida ? values.motivo : "",
+      ...(custoAbertura ? { custoAbertura } : {}),
     });
   }
 
@@ -210,6 +235,14 @@ export function MovimentacaoDialog({
                   {...form.register("motivo")}
                 />
               </Field>
+            ) : null}
+
+            {exigeCusto ? (
+              <EscolhaCustoAbertura
+                precoVenda={produto.precoVenda}
+                estado={custo}
+                onChange={setCusto}
+              />
             ) : null}
 
             <DialogFooter>

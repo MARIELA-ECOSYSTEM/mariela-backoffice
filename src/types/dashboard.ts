@@ -1,11 +1,6 @@
-import type { VendaResumo } from "./venda";
-
 /**
- * Contratos do Dashboard preparados para a futura API NestJS
- * (`GET /dashboard/resumo?mes=YYYY-MM`).
- *
- * Todos os números são calculados no servidor a partir dos dados oficiais —
- * a UI nunca deriva métricas de negócio por conta própria.
+ * Aquisições (spec v3, seção 15.1) — Dashboard SIMPLES (`GET /dashboard/resumo?mes=YYYY-MM`). Todos os números vêm do
+ * servidor; a UI nunca deriva métricas. Análises completas ficam em Relatórios.
  */
 export interface MesReferencia {
   /** Formato YYYY-MM. */
@@ -15,95 +10,32 @@ export interface MesReferencia {
 }
 
 export interface PontoEvolucaoVendas {
-  /** Data do dia em ISO (YYYY-MM-DD). */
   data: string;
-  /** Rótulo curto do dia (ex.: "01/08"). */
   label: string;
   vendas: number;
-  faturamento: number;
-}
-
-export interface DashboardVendas {
-  mesReferencia: string;
-  mesLabel: string;
-  mesesDisponiveis: MesReferencia[];
-  vendasHoje: number;
-  faturamentoHoje: number;
-  vendasSemana: number;
-  faturamentoSemana: number;
-  vendasMes: number;
-  faturamentoMes: number;
-  ticketMedioMes: number;
-  vendasMesAnterior: number;
-  faturamentoMesAnterior: number;
-  /** Variação percentual do faturamento em relação ao mês anterior. */
-  crescimentoMensalPercentual: number;
-  evolucao: PontoEvolucaoVendas[];
-  ultimasVendas: VendaResumo[];
-}
-
-export interface DashboardEstoque {
-  produtosCadastrados: number;
-  variantesCadastradas: number;
-  pecasEmEstoque: number;
-  produtosSemEstoque: number;
-  custoEstoque: number;
-  /** Σ precoFinal × quantidade — valor de venda vigente do estoque. */
-  vendaPotencial: number;
-  lucroPotencial: number;
-  margemMediaPercentual: number;
-  ticketMedioEstoque: number;
-}
-
-export interface PessoaResumo {
-  id: string;
-  nome: string;
-  foto: string | null;
-  detalhe: string;
-  ativo: boolean;
-  criadoEm: string;
-}
-
-export interface DashboardClientes {
-  cadastrados: number;
-  ativos: number;
-  inativos: number;
-  novosNoMes: number;
-  compraramNoMes: number;
-  ticketMedioPorCliente: number;
-  recentes: PessoaResumo[];
-}
-
-export interface DashboardFornecedores {
-  cadastrados: number;
-  ativos: number;
-  inativos: number;
-  recentes: PessoaResumo[];
-}
-
-export interface RankingVendedor {
-  vendedorId: string;
-  nome: string;
-  foto: string | null;
-  vendas: number;
-  faturamento: number;
-  ticketMedio: number;
-}
-
-export interface DashboardVendedores {
-  cadastrados: number;
-  ativos: number;
-  inativos: number;
-  ranking: RankingVendedor[];
+  receitaBruta: number;
 }
 
 export interface ResumoDashboard {
-  /** Sinaliza que os números vêm de dados de demonstração. */
-  demonstracao: boolean;
-  geradoEm: string;
-  vendas: DashboardVendas;
-  estoque: DashboardEstoque;
-  clientes: DashboardClientes;
-  fornecedores: DashboardFornecedores;
-  vendedores: DashboardVendedores;
+  mesReferencia: string;
+  mesLabel: string;
+  mesesDisponiveis: MesReferencia[];
+  vendasHoje: { quantidade: number; receitaBruta: number };
+  mes: {
+    vendas: number;
+    receitaBruta: number;
+    receitaLiquida: number;
+    ticketMedio: number;
+    receitaBrutaMesAnterior: number;
+    variacaoPercentual: number | null;
+  };
+  estoque: {
+    pecas: number;
+    valorCustoReal: number;
+    valorCustoEstimado: number;
+    pecasSemCusto: number;
+  };
+  aquisicoesMes: { quantidade: number; pecas: number; desembolso: number };
+  aptosExclusao: number;
+  evolucao: PontoEvolucaoVendas[];
 }

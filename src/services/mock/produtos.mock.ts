@@ -7,9 +7,63 @@ import {
 } from "@/lib/filtros/facetas-servidor";
 import { facetasProduto } from "@/lib/filtros/produtos-facetas";
 import type { ApiFieldError } from "@/types/api";
-import { agora, calcularMargem, clonar, db, gerarId, precoFinal, recalcularProduto } from "./db";
+import { agora, clonar, db, gerarId, precoFinal, recalcularProduto } from "./db";
+import { aquisicaoEmRascunhoDoProduto } from "./aquisicoes.mock";
 import { proximoCodigo } from "./sequencias";
-import type { NovidadeRequest, Produto, ProdutoPayload, PromocaoRequest } from "@/types/produto";
+import type {
+  NovidadeRequest,
+  Produto,
+  ProdutoPayload,
+  PromocaoRequest,
+  ResultadoExclusaoEmLote,
+} from "@/types/produto";
+import { aptoParaExclusaoEm, DIAS_ZERADO_PARA_EXCLUSAO } from "@/utils/produto";
+
+const LIMITE_EXCLUSAO_EM_LOTE = 25;
+
+interface BloqueioExclusao {
+  motivo: string;
+  mensagem: string;
+  aptoEm?: string;
+}
+
+function bloqueioDeExclusao(produto: Produto): BloqueioExclusao | null {
+  if (produto.quantidadeTotal > 0)
+    return {
+      motivo: "SALDO_POSITIVO",
+      mensagem:
+        "Este produto ainda tem estoque. Zere o estoque de todos os tamanhos antes de excluir.",
+    };
+  if (aquisicaoEmRascunhoDoProduto(produto.id))
+    return {
+      motivo: "EM_AQUISICAO_RASCUNHO",
+      mensagem:
+        "Este produto está numa aquisição em rascunho. Remova-o da aquisição ou descarte o rascunho antes.",
+    };
+  const apto = aptoParaExclusaoEm(produto);
+  if (!apto || apto.getTime() > Date.now())
+    return {
+      motivo: "PRAZO_NAO_CUMPRIDO",
+      mensagem: `O produto só pode ser excluído depois de ${DIAS_ZERADO_PARA_EXCLUSAO} dias consecutivos com estoque zerado.`,
+      ...(apto ? { aptoEm: apto.toISOString() } : {}),
+    };
+  return null;
+}
+
+function erroDeBloqueio(bloqueio: BloqueioExclusao): ApiError {
+  return new ApiError({
+    statusCode: 409,
+    code: bloqueio.motivo === "SALDO_POSITIVO" ? "PRODUCT_HAS_STOCK" : "CONFLICT",
+    message: bloqueio.mensagem,
+    errors: [{ field: "produtoId", message: bloqueio.mensagem }],
+    detalhes: { motivo: bloqueio.motivo, ...(bloqueio.aptoEm ? { aptoEm: bloqueio.aptoEm } : {}) },
+  });
+}
+
+function excluirFisicamente(produto: Produto): void {
+  const index = db.produtos.indexOf(produto);
+  if (index >= 0) db.produtos.splice(index, 1);
+}
 
 /** Espelha `@IsNumber({ maxDecimalPlaces: 2 })` do backend (class-validator). */
 function temAteDuasCasasDecimais(valor: number): boolean {
@@ -32,10 +86,6 @@ function validarPayload(payload: Partial<ProdutoPayload>): void {
   if (!payload.nome?.trim()) errors.push({ field: "nome", message: "Nome é obrigatório." });
   if (!payload.categoria?.trim())
     errors.push({ field: "categoria", message: "Categoria é obrigatória." });
-  if (!payload.precoCusto || payload.precoCusto <= 0)
-    errors.push({ field: "precoCusto", message: "Preço de custo deve ser maior que zero." });
-  else if (!temAteDuasCasasDecimais(payload.precoCusto))
-    errors.push({ field: "precoCusto", message: "Informe um valor com até 2 casas decimais." });
   if (!payload.precoVenda || payload.precoVenda <= 0)
     errors.push({ field: "precoVenda", message: "Preço de venda deve ser maior que zero." });
   else if (!temAteDuasCasasDecimais(payload.precoVenda))
@@ -59,7 +109,6 @@ function assinaturaDaCriacao(payload: Partial<ProdutoPayload>): string {
     payload.colecaoId?.trim() || null,
     payload.campanhaId?.trim() || null,
     payload.fornecedorId?.trim() || null,
-    payload.precoCusto ?? null,
     payload.precoVenda ?? null,
     payload.ehNovidade ?? false,
   ]);
@@ -168,14 +217,16 @@ export function registerProdutosMocks(): void {
       colecaoId: payload.colecaoId ?? null,
       campanhaId: payload.campanhaId ?? null,
       fornecedorId: payload.fornecedorId ?? null,
-      precoCusto: payload.precoCusto,
-      margemLucro: calcularMargem(payload.precoCusto, payload.precoVenda),
+      aquisicaoId: null,
+      custo: { unitario: null, classificacao: "desconhecido", definidoEm: null },
+      reconstruidoEm: null,
       precoVenda: payload.precoVenda,
       ehNovidade: payload.ehNovidade ?? false,
       ehPromocao: false,
       precoPromocional: null,
       quantidadeTotal: 0,
-      estoqueZeradoEm: agora(),
+      // Nunca estocado: o relógio da exclusão conta a partir do cadastro (`estoqueZeradoEm` nulo, como no backend).
+      estoqueZeradoEm: null,
       variantes: [],
       midias: [],
       criadoEm: agora(),
@@ -218,33 +269,74 @@ export function registerProdutosMocks(): void {
     produto.colecaoId = payload.colecaoId ?? null;
     produto.campanhaId = payload.campanhaId ?? null;
     produto.fornecedorId = payload.fornecedorId ?? null;
-    produto.precoCusto = payload.precoCusto;
     produto.precoVenda = payload.precoVenda;
     produto.ehNovidade = payload.ehNovidade ?? false;
     recalcularProduto(produto);
     return { data: clonar(produto) };
   });
 
+  // Aquisições — exclusão FÍSICA, espelho de `ExclusaoProdutosService` do backend: saldo zero, 7 dias zerado (ou
+  // nunca estocado e sem aquisição), fora de rascunho de aquisição. Bloqueio → 409 com `detalhes.motivo`.
   registerMock("DELETE", "/produtos/:id", ({ params }) => {
-    const index = db.produtos.findIndex((p) => p.id === params["id"]);
-    if (index < 0) throw ApiError.notFound("Produto não encontrado.");
-    // Fase 8.3 — espelho do backend (Fase 8.1, DT-01): saldo em qualquer tamanho bloqueia a exclusão.
-    const pecas = db.produtos[index]!.variantes.reduce(
-      (total, variante) =>
-        total + variante.tamanhos.reduce((soma, tamanho) => soma + tamanho.quantidade, 0),
-      0,
-    );
-    if (pecas !== 0) {
-      const mensagem = `Este produto ainda tem ${pecas} peça(s) em estoque. Zere o estoque de todos os tamanhos com uma saída de estoque (com motivo) antes de excluir o produto.`;
-      throw new ApiError({
-        statusCode: 409,
-        code: "PRODUCT_HAS_STOCK",
-        message: mensagem,
-        errors: [{ field: "produtoId", message: mensagem }],
-      });
+    const id = params["id"]!;
+    const produto = db.produtos.find((p) => p.id === id);
+    if (!produto) return { data: { id, resultado: "ja_excluido" } };
+    const bloqueio = bloqueioDeExclusao(produto);
+    if (bloqueio) throw erroDeBloqueio(bloqueio);
+    excluirFisicamente(produto);
+    return { data: { id, resultado: "excluido" } };
+  });
+
+  registerMock("POST", "/produtos/exclusao", ({ body }) => {
+    const ids = [...new Set(((body ?? {}) as { ids?: string[] }).ids ?? [])];
+    if (ids.length === 0 || ids.length > LIMITE_EXCLUSAO_EM_LOTE)
+      throw ApiError.validation("Dados inválidos.", [
+        { field: "ids", message: `Informe de 1 a ${LIMITE_EXCLUSAO_EM_LOTE} produtos por vez.` },
+      ]);
+    const resultado: ResultadoExclusaoEmLote = {
+      solicitados: ids.length,
+      excluidos: 0,
+      bloqueados: [],
+    };
+    for (const id of ids) {
+      const produto = db.produtos.find((p) => p.id === id);
+      if (!produto) continue;
+      const bloqueio = bloqueioDeExclusao(produto);
+      if (bloqueio) {
+        resultado.bloqueados.push({
+          id,
+          codProduto: produto.codProduto,
+          nome: produto.nome,
+          ...bloqueio,
+        });
+        continue;
+      }
+      excluirFisicamente(produto);
+      resultado.excluidos += 1;
     }
-    db.produtos.splice(index, 1);
-    return { data: { id: params["id"]! } };
+    return { data: resultado };
+  });
+
+  registerMock("PATCH", "/produtos/:id/preco-venda", ({ params, body }) => {
+    const produto = encontrarProduto(params["id"]!);
+    const precoVenda = Number(((body ?? {}) as { precoVenda?: number }).precoVenda);
+    if (!Number.isFinite(precoVenda) || precoVenda <= 0 || !temAteDuasCasasDecimais(precoVenda))
+      throw ApiError.validation("Dados inválidos.", [
+        {
+          field: "precoVenda",
+          message: "Preço de venda deve ser maior que zero, com até 2 casas decimais.",
+        },
+      ]);
+    if (produto.ehPromocao && produto.precoPromocional && precoVenda <= produto.precoPromocional)
+      throw ApiError.validation("Dados inválidos.", [
+        {
+          field: "precoVenda",
+          message: "O preço de venda deve ser maior que o preço promocional ativo.",
+        },
+      ]);
+    produto.precoVenda = precoVenda;
+    recalcularProduto(produto);
+    return { data: clonar(produto) };
   });
 
   registerMock("PATCH", "/produtos/:id/novidade", ({ params, body }) => {

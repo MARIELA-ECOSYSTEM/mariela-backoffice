@@ -12,9 +12,16 @@ export interface Produto {
   colecaoId?: string | null;
   campanhaId?: string | null;
   fornecedorId?: string | null;
-  precoCusto: number;
-  margemLucro: number;
   precoVenda: number;
+  /**
+   * Aquisições — cada produto é UM lote: a aquisição de origem (`null` = estoque de abertura ou ainda sem estoque) e o
+   * custo do lote, com a classificação (real, estimado = preço ÷ 2,4 na abertura, desconhecido). Nunca editados pelo
+   * formulário do produto.
+   */
+  aquisicaoId?: string | null;
+  custo?: CustoProduto;
+  /** Preenchido quando o cadastro foi recriado por uma devolução depois da exclusão física. */
+  reconstruidoEm?: string | null;
   ehNovidade: boolean;
   ehPromocao: boolean;
   precoPromocional?: number | null;
@@ -39,9 +46,35 @@ export interface ProdutoPayload {
   colecaoId?: string | null | undefined;
   campanhaId?: string | null | undefined;
   fornecedorId?: string | null | undefined;
-  precoCusto: number;
   precoVenda: number;
   ehNovidade: boolean;
+}
+
+export type ClassificacaoCusto = "real" | "estimado" | "desconhecido";
+
+export interface CustoProduto {
+  unitario: number | null;
+  classificacao: ClassificacaoCusto;
+  definidoEm: string | null;
+}
+
+/** Aquisições — custo da abertura escolhido na 1ª entrada de um produto sem aquisição (padrão: estimado). */
+export interface CustoAbertura {
+  modo: "estimado" | "real" | "desconhecido";
+  unitario?: number;
+}
+
+/** Resultado de `POST /produtos/exclusao` (lote). */
+export interface ResultadoExclusaoEmLote {
+  solicitados: number;
+  excluidos: number;
+  bloqueados: {
+    id: string;
+    codProduto: string | null;
+    nome: string | null;
+    motivo: string;
+    mensagem: string;
+  }[];
 }
 
 export type OrdenarProdutoPor =

@@ -143,8 +143,8 @@ function produtoComEstoque() {
     colecaoId: null,
     campanhaId: null,
     fornecedorId: null,
-    precoCusto: 50,
-    margemLucro: 160,
+    aquisicaoId: null,
+    custo: { unitario: 50, classificacao: "real", definidoEm: "2026-01-01T12:00:00.000Z" },
     precoVenda: 130,
     ehNovidade: false,
     ehPromocao: false,
@@ -178,7 +178,6 @@ function produtoCriado(id, numero, corpo) {
     colecaoId: null,
     campanhaId: null,
     fornecedorId: null,
-    margemLucro: 0,
     ehPromocao: false,
     precoPromocional: null,
     quantidadeTotal: 0,
@@ -1029,7 +1028,6 @@ describe("F-08 — edição preservada depois de um 400 da API", () => {
 async function preencherProduto(s, nome) {
   await s.pagina.locator("#nome").fill(nome);
   await s.escolher(s.pagina.locator("#categoria"), "Vestidos");
-  await s.pagina.locator("#precoCusto").fill("50");
   await s.pagina.locator("#precoVenda").fill("130");
 }
 
@@ -1231,7 +1229,8 @@ describe("F-05 — histórico de movimentações (somente leitura)", () => {
       const primeira = await linhasMovimentacao(s).first().innerText();
       assert.match(primeira, /Vestido Fictício/);
       assert.match(primeira, /Azul · M/);
-      assert.match(primeira, /Saldo inicial \(cadastro\)/);
+      // Aquisições — a origem legada `cadastro` é exibida como abertura de estoque.
+      assert.match(primeira, /Abertura de estoque \(legado\)/);
       const venda = await s.pagina.locator('tr[data-movimentacao="mov-24"]').innerText();
       assert.match(venda, /Venda · ver venda/);
       assert.match(venda, /Motivo fictício 24/);
@@ -1516,16 +1515,16 @@ describe("F-10 — cabeçalho do detalhe com todas as formas e valores", () => {
 // ─── F-11: caixa sem "Recebimentos" ────────────────────────────────────────────────────────────────────────────────
 
 describe("F-11 — caixa sem a linha/métrica “Recebimentos” (constante 0 no backend)", () => {
-  test("lista do caixa: sem “Recebimentos”; “Devoluções hoje” com o valor calculado", async () => {
+  // Aquisições (spec v3, seção 15.1) — os cartões DIÁRIOS do caixa ("Entradas hoje", "Devoluções hoje"…) foram para
+  // Relatórios; ficam só os totais do caixa aberto (conferência operacional), ainda sem "Recebimentos".
+  test("lista do caixa: sem “Recebimentos” e sem os cartões diários; totais do caixa aberto mantidos", async () => {
     const s = await novaSessao();
     try {
-      await s.abrir("/caixa", "Devoluções hoje");
+      await s.abrir("/caixa", "Devoluções");
       const texto = await s.pagina.locator("main").innerText();
       assert.doesNotMatch(texto, /Recebimentos/);
-      const metrica = s.pagina
-        .getByText("Devoluções hoje")
-        .locator("xpath=ancestor::*[contains(., 'R$')][1]");
-      assert.match(await metrica.innerText(), /R\$\s?12,34/);
+      assert.doesNotMatch(texto, /Entradas hoje|Saídas hoje|Devoluções hoje|Caixas fechados/);
+      assert.match(texto, /Entradas/);
     } finally {
       await s.encerrar();
     }

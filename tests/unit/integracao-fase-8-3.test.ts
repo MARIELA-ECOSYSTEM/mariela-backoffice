@@ -23,6 +23,7 @@ import {
   vendaTemForma,
 } from "@/utils/formas-venda";
 import { isolarMockDb } from "./apoio/mock-db";
+import { db } from "@/services/mock/db";
 
 // Fase 8.3.1 — este arquivo cadastra produtos (sem variantes, como o backend) e movimenta estoque no banco da Mock
 // API, que é da suíte inteira; ao terminar, devolve-o exatamente como o encontrou (ver tests/unit/apoio/mock-db.ts).
@@ -158,7 +159,7 @@ describe("formas-venda (F-09, F-10, F-12)", () => {
 // ─── Mock API: DT-02 / DT-01 ───────────────────────────────────────────────────────────────────────────────────────
 
 function cadastro(nome: string) {
-  return { nome, categoria: "Vestidos", precoCusto: 50, precoVenda: 130, ehNovidade: false };
+  return { nome, categoria: "Vestidos", precoVenda: 130, ehNovidade: false };
 }
 
 const contarPorNome = async (nome: string) =>
@@ -196,6 +197,10 @@ describe("Mock API — POST /produtos com idempotencyKey (DT-02)", () => {
       ...cadastro("Idem Excluido"),
       idempotencyKey: chave,
     });
+    // Aquisições — exclusão física só depois de 7 dias (nunca estocado: contados do cadastro).
+    db.produtos.find((p) => p.id === criado.data.id)!.criadoEm = new Date(
+      Date.now() - 8 * 86_400_000,
+    ).toISOString();
     await pedir("DELETE", `/produtos/${criado.data.id}`);
     const erro = await erroDe(
       pedir("POST", "/produtos", { ...cadastro("Idem Excluido"), idempotencyKey: chave }),
@@ -227,7 +232,8 @@ describe("Mock API — DELETE /produtos/:id com estoque (DT-01)", () => {
     expect(erro.statusCode).toBe(409);
     expect(erro.code).toBe("PRODUCT_HAS_STOCK");
     expect(erro.errors[0]).toMatchObject({ field: "produtoId" });
-    expect(erro.message).toContain(`${comEstoque.quantidadeTotal} peça(s) em estoque`);
+    expect(erro.detalhes).toMatchObject({ motivo: "SALDO_POSITIVO" });
+    expect(erro.message).toContain("ainda tem estoque");
     const ainda = await pedir<Produto>("GET", `/produtos/${comEstoque.id}`);
     expect(ainda.data.id).toBe(comEstoque.id);
   });

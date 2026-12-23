@@ -29,6 +29,15 @@ export function useMovimentacoesEstoque(filtros: FiltrosMovimentacoes) {
   });
 }
 
+/** Aquisições — contadores do produto derivados do ledger (adquirida, vendida, devolvida, disponível). */
+export function useContadoresProduto(produtoId: string | undefined) {
+  return useQuery({
+    queryKey: [...estoqueKeys.todos, "contadores", produtoId] as const,
+    queryFn: () => estoqueApi.contadores(produtoId as string),
+    enabled: Boolean(produtoId),
+  });
+}
+
 export function useEstoque(filtros: {
   busca?: string | undefined;
   disponibilidade?: FiltroDisponibilidade | undefined;

@@ -17,6 +17,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Checkbox } from "@/components/ui/checkbox";
 import { IndicadorCor } from "@/components/common/indicador-cor";
 import {
   DropdownMenu,
@@ -27,8 +28,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useDefinirNovidade, useDefinirPromocao } from "@/hooks/use-produtos";
 import { mensagemDeErro } from "@/services/api/client";
-import { formatarMoeda, formatarPercentual } from "@/utils/format";
-import { lucroFinal, precoFinal } from "@/utils/produto";
+import { formatarMoeda } from "@/utils/format";
+import { precoFinal, rotuloCustoDoLote, situacaoExclusao } from "@/utils/produto";
 import { fotoDaVariante } from "@/utils/galeria";
 import type { Produto } from "@/types/produto";
 
@@ -151,8 +152,13 @@ export function ProdutoCard({
   produto,
   onExcluir,
   onPromocao,
+  selecionado,
+  onSelecionar,
 }: {
   produto: Produto;
+  /** Aquisições — seleção para a exclusão em lote (ausente: card sem caixa de seleção). */
+  selecionado?: boolean;
+  onSelecionar?: (produto: Produto, selecionado: boolean) => void;
   onExcluir: (produto: Produto) => void;
   onPromocao: (produto: Produto) => void;
 }) {
@@ -160,9 +166,9 @@ export function ProdutoCard({
   const definirNovidade = useDefinirNovidade(produto.id);
   const semEstoque = produto.quantidadeTotal === 0;
   const preco = precoFinal(produto);
-  const lucro = lucroFinal(produto);
-  // Consome o valor já calculado pela API em vez de duplicar a regra de negócio.
-  const margem = produto.margemLucro;
+  // Aquisições — o custo é do lote (real/estimado/desconhecido); não há mais margem nem lucro no cadastro.
+  const custo = rotuloCustoDoLote(produto);
+  const exclusao = situacaoExclusao(produto);
   // Guardas síncronas via ref: os itens de menu disparam a mutation direto
   // via DropdownMenuItem.onSelect, sem guarda própria — duplo clique/seleção
   // real disparava duas mutations aceitas pelo backend (Etapa 20.18). Esta é
@@ -202,6 +208,15 @@ export function ProdutoCard({
   return (
     <article className="group relative flex flex-col overflow-hidden rounded-xl border border-border bg-card shadow-card transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-raised">
       <div className="relative aspect-[3/4] overflow-hidden bg-surface">
+        {onSelecionar ? (
+          <div className="absolute left-2 top-2 z-10 rounded-md bg-card/90 p-1 shadow-card">
+            <Checkbox
+              checked={Boolean(selecionado)}
+              onCheckedChange={(marcado) => onSelecionar(produto, marcado === true)}
+              aria-label={`Selecionar ${produto.nome}`}
+            />
+          </div>
+        ) : null}
         <Link
           to="/produtos/$id"
           params={{ id: produto.id }}
@@ -318,17 +333,23 @@ export function ProdutoCard({
             ) : null}
           </div>
           <div className="flex flex-wrap items-baseline gap-x-2 text-[0.74rem] text-muted-foreground">
-            <span>
-              Custo <span className="tabular-nums">{formatarMoeda(produto.precoCusto)}</span>
+            <span className="tabular-nums" title={`Classificação do custo: ${custo.classificacao}`}>
+              {custo.texto}
             </span>
-            <span aria-hidden>·</span>
-            <span>
-              Lucro <span className="tabular-nums">{formatarMoeda(lucro)}</span>
-            </span>
-            <span aria-hidden>·</span>
-            <span>
-              Margem <span className="tabular-nums">{formatarPercentual(margem)}</span>
-            </span>
+            {produto.reconstruidoEm ? (
+              <>
+                <span aria-hidden>·</span>
+                <span>Reconstruído</span>
+              </>
+            ) : null}
+            {exclusao ? (
+              <>
+                <span aria-hidden>·</span>
+                <span className={exclusao.apto ? "text-destructive" : undefined}>
+                  {exclusao.texto}
+                </span>
+              </>
+            ) : null}
           </div>
         </div>
 

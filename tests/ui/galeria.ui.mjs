@@ -66,8 +66,8 @@ function produtoBase(id, extra = {}) {
     colecaoId: null,
     campanhaId: null,
     fornecedorId: null,
-    precoCusto: 50,
-    margemLucro: 100,
+    aquisicaoId: null,
+    custo: { unitario: 50, classificacao: "real", definidoEm: "2026-01-01T12:00:00.000Z" },
     precoVenda: 100,
     ehNovidade: false,
     ehPromocao: false,
@@ -290,7 +290,7 @@ function criarBackend() {
         produtoBase(id, {
           nome: corpo.nome,
           categoria: corpo.categoria,
-          precoCusto: corpo.precoCusto,
+          custo: { unitario: null, classificacao: "desconhecido", definidoEm: null },
           precoVenda: corpo.precoVenda,
           variantes: [],
         }),
@@ -981,7 +981,6 @@ describe("compatibilidade, cadastro e edição", () => {
     await s.pagina.locator("#nome").fill("Vestido Novo Fictício");
     await s.pagina.locator("#categoria").click();
     await s.pagina.getByRole("option", { name: "Vestidos" }).click();
-    await s.pagina.locator("#precoCusto").fill("50");
     await s.pagina.locator("#precoVenda").fill("120");
     await s.pagina.getByRole("button", { name: "Criar produto" }).click();
     await esperarAte(async () => s.backend.contar("POST", /^\/produtos$/) === 1, "produto criado");
@@ -1525,7 +1524,6 @@ describe("vídeo do produto (M4)", () => {
     await s.pagina.locator("#nome").fill("Vestido Com Vídeo");
     await s.pagina.locator("#categoria").click();
     await s.pagina.getByRole("option", { name: "Vestidos" }).click();
-    await s.pagina.locator("#precoCusto").fill("50");
     await s.pagina.locator("#precoVenda").fill("120");
     await duracao(s.pagina, 9);
     await entradaVideo(s.pagina).setInputFiles([videoMp4("v.mp4")]);

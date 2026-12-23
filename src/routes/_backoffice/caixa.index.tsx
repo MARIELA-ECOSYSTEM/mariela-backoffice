@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowDownCircle, ArrowUpCircle, Banknote, Landmark, Scale, Undo2 } from "lucide-react";
+import { ArrowDownCircle, ArrowUpCircle, Banknote, Landmark, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Page } from "@/components/layout/page";
 import { Badge } from "@/components/ui/badge";
@@ -23,7 +23,7 @@ import { opcoesDeValores, type GrupoFacetaDef } from "@/lib/filtros/facetas";
 import { CaixaCard, CaixasGrid, CaixasGridSkeleton } from "@/components/caixa/caixa-card";
 import { MovimentacoesTabela } from "@/components/caixa/movimentacoes-tabela";
 import { AberturaCaixaDialog } from "@/components/caixa/abertura-dialog";
-import { useAbrirCaixa, useCaixaAtual, useCaixas, useEstatisticasCaixa } from "@/hooks/use-caixas";
+import { useAbrirCaixa, useCaixaAtual, useCaixas } from "@/hooks/use-caixas";
 import { mensagemDeErro } from "@/services/api/client";
 import { formatarDataHora, formatarMoeda } from "@/utils/format";
 import { LABEL_STATUS_CAIXA, STATUS_CAIXA, type Caixa } from "@/types/caixa";
@@ -69,7 +69,6 @@ const POR_PAGINA = 9;
 function CaixaPage() {
   const { data: caixas, isPending, isError, error, refetch } = useCaixas();
   const { data: atual } = useCaixaAtual();
-  const { data: estatisticas } = useEstatisticasCaixa();
   const abrir = useAbrirCaixa();
 
   const [aberturaAberta, setAberturaAberta] = useState(false);
@@ -284,38 +283,6 @@ function CaixaPage() {
           </CardContent>
         </Card>
       )}
-
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Metrica
-          rotulo="Entradas hoje"
-          valor={estatisticas?.entradasHoje ?? 0}
-          tipo="valor"
-          icone={ArrowUpCircle}
-          destaque
-        />
-        <Metrica
-          rotulo="Saídas hoje"
-          valor={estatisticas?.saidasHoje ?? 0}
-          tipo="valor"
-          icone={ArrowDownCircle}
-        />
-        {/* Fase 8.3 (F-11) — "Recebimentos hoje" era constante 0 no backend (recebimentos estão em "Entradas hoje");
-            no lugar, as devoluções do dia, que são calculadas. */}
-        <Metrica
-          rotulo="Devoluções hoje"
-          valor={estatisticas?.devolucoesHoje ?? 0}
-          tipo="valor"
-          icone={Undo2}
-        />
-        <Metrica
-          rotulo="Caixas fechados"
-          valor={estatisticas?.caixasFechados ?? 0}
-          tipo="quantidade"
-          unidade="caixa(s)"
-          icone={Scale}
-          detalhe={`Diferença acumulada: ${formatarMoeda(estatisticas?.diferencaAcumulada ?? 0)}`}
-        />
-      </div>
 
       <DataToolbar
         busca={busca}

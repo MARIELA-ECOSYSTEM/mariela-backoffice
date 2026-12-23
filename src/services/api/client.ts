@@ -129,12 +129,16 @@ async function httpRequest<T>(request: ApiRequest): Promise<ApiResponse<T>> {
         code: string;
         message: string;
         errors: { field: string; message: string }[];
+        detalhes: Record<string, unknown>;
       }>;
       throw new ApiError({
         statusCode: response.status,
         code: parsed.code ?? "HTTP_ERROR",
         message: parsed.message ?? "Não foi possível completar a requisição.",
         errors: parsed.errors ?? [],
+        ...(parsed.detalhes && typeof parsed.detalhes === "object"
+          ? { detalhes: parsed.detalhes }
+          : {}),
         ...(response.status === 429
           ? { retryAfterSegundos: lerRetryAfter(response.headers.get("retry-after")) }
           : {}),

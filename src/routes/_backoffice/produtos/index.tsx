@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import { BuscaInput, Paginacao } from "@/components/common/data-toolbar";
@@ -14,11 +14,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { EmptyState, ErrorState } from "@/components/common/states";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
 import { PainelFiltros } from "@/components/filtros/painel-filtros";
 import { PromocaoDialog } from "@/components/produtos/promocao-dialog";
 import { ProdutoCard, ProdutoCardSkeleton } from "@/components/produtos/produto-card";
-import { useExcluirProduto, useProdutos } from "@/hooks/use-produtos";
+import { useExcluirProduto, useExcluirProdutosEmLote, useProdutos } from "@/hooks/use-produtos";
 import { useConfiguracoes } from "@/hooks/use-configuracoes";
 import { useCampanhas, useColecoes, useFornecedores } from "@/hooks/use-cadastros";
 import { useFiltrosFacetados } from "@/hooks/use-filtros-facetados";
@@ -29,6 +37,7 @@ import {
   type SelecaoFacetas,
 } from "@/lib/filtros/facetas";
 import {
+  APTOS_EXCLUSAO,
   COM_ESTOQUE,
   EH_NOVIDADE,
   EM_PROMOCAO,
@@ -38,7 +47,23 @@ import {
   SEM_PROMOCAO,
 } from "@/lib/filtros/produtos-facetas";
 import { mensagemDeErro } from "@/services/api/client";
-import type { OrdenarProdutoPor, Ordem, Produto, ProdutoFiltros } from "@/types/produto";
+import { ApiError } from "@/types/api";
+import type {
+  OrdenarProdutoPor,
+  Ordem,
+  Produto,
+  ProdutoFiltros,
+  ResultadoExclusaoEmLote,
+} from "@/types/produto";
+import { aptoParaExclusaoEm, situacaoExclusao } from "@/utils/produto";
+import { formatarData } from "@/utils/format";
+
+/** Aquisições — `?estoque=aptos_exclusao` (link do Dashboard) pré-seleciona a faceta de estoque. */
+const VALORES_ESTOQUE = [COM_ESTOQUE, SEM_ESTOQUE, APTOS_EXCLUSAO] as const;
+type BuscaProdutos = { estoque?: (typeof VALORES_ESTOQUE)[number] };
+
+/** O backend aceita no máximo 25 ids por chamada (uma transação por produto). */
+const LOTE_EXCLUSAO = 25;
 
 export const Route = createFileRoute("/_backoffice/produtos/")({
   ssr: false,
@@ -56,6 +81,10 @@ export const Route = createFileRoute("/_backoffice/produtos/")({
       },
     ],
   }),
+  validateSearch: (search: Record<string, unknown>): BuscaProdutos => {
+    const estoque = VALORES_ESTOQUE.find((valor) => valor === search["estoque"]);
+    return estoque ? { estoque } : {};
+  },
   component: ProdutosPage,
 });
 
@@ -87,6 +116,7 @@ const ORDENACOES: {
 
 function ProdutosPage() {
   const navigate = useNavigate();
+  const { estoque: estoqueInicial } = Route.useSearch();
   const [busca, setBusca] = useState("");
   const [ordenacao, setOrdenacao] = useState<OrdenacaoValor>("nome-asc");
   const [pagina, setPagina] = useState(1);
@@ -99,10 +129,16 @@ function ProdutosPage() {
   const { data: campanhas } = useCampanhas();
   const { data: fornecedores } = useFornecedores();
   const excluir = useExcluirProduto();
+  const excluirEmLote = useExcluirProdutosEmLote();
+  const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
+  const [confirmandoLote, setConfirmandoLote] = useState(false);
+  const [relatorioLote, setRelatorioLote] = useState<ResultadoExclusaoEmLote | null>(null);
 
   // Seleção das facetas é enviada à camada de dados: os counts NÃO são
   // calculados sobre a página atual, e sim devolvidos em `facets`.
-  const [selecao, setSelecao] = useState<SelecaoFacetas>({});
+  const [selecao, setSelecao] = useState<SelecaoFacetas>(() =>
+    estoqueInicial ? { [FACETAS_PRODUTO.estoque]: [estoqueInicial] } : {},
+  );
 
   const filtros = useMemo<ProdutoFiltros>(() => {
     const opcao = ORDENACOES.find((item) => item.valor === ordenacao) ?? ORDENACOES[0]!;
@@ -153,9 +189,16 @@ function ProdutosPage() {
         opcoes: [
           { valor: COM_ESTOQUE, label: "Com estoque" },
           { valor: SEM_ESTOQUE, label: "Sem estoque" },
+          { valor: APTOS_EXCLUSAO, label: "Aptos à exclusão" },
         ],
-        corresponde: (produto, valor) =>
-          valor === COM_ESTOQUE ? produto.quantidadeTotal > 0 : produto.quantidadeTotal === 0,
+        corresponde: (produto, valor) => {
+          if (valor === COM_ESTOQUE) return produto.quantidadeTotal > 0;
+          if (valor === APTOS_EXCLUSAO) {
+            const apto = aptoParaExclusaoEm(produto);
+            return apto !== null && apto.getTime() <= Date.now();
+          }
+          return produto.quantidadeTotal === 0;
+        },
       },
       {
         id: FACETAS_PRODUTO.promocao,
@@ -214,11 +257,45 @@ function ProdutosPage() {
     if (!produtoExclusao) return;
     try {
       await excluir.mutateAsync(produtoExclusao.id);
-      toast.success("Produto excluído com sucesso.");
+      toast.success("Produto excluído. O histórico de vendas continua com a foto preservada.");
     } catch (err) {
-      toast.error(mensagemDeErro(err, "Não foi possível excluir o produto."));
+      toast.error(mensagemDeBloqueio(err));
       throw err;
     }
+  }
+
+  function alternarSelecao(produto: Produto, marcado: boolean) {
+    setSelecionados((atual) => {
+      const novo = new Set(atual);
+      if (marcado) novo.add(produto.id);
+      else novo.delete(produto.id);
+      return novo;
+    });
+  }
+
+  const aptosNaLista = visiveisTotal.filter((produto) => situacaoExclusao(produto)?.apto);
+
+  /** Exclui em blocos de 25 (sequenciais); o relatório soma os blocos com os motivos de cada bloqueio. */
+  async function excluirSelecionados() {
+    const ids = [...selecionados];
+    const total: ResultadoExclusaoEmLote = {
+      solicitados: ids.length,
+      excluidos: 0,
+      bloqueados: [],
+    };
+    try {
+      for (let i = 0; i < ids.length; i += LOTE_EXCLUSAO) {
+        const parcial = await excluirEmLote.mutateAsync(ids.slice(i, i + LOTE_EXCLUSAO));
+        total.excluidos += parcial.excluidos;
+        total.bloqueados.push(...parcial.bloqueados);
+      }
+    } catch (err) {
+      toast.error(
+        mensagemDeErro(err, "A exclusão em lote foi interrompida. Confira o relatório e a lista."),
+      );
+    }
+    setSelecionados(new Set(total.bloqueados.map((b) => b.id)));
+    setRelatorioLote(total);
   }
 
   return (
@@ -250,6 +327,27 @@ function ProdutosPage() {
               ariaLabel="Buscar por código, nome ou categoria"
             />
             <div className="flex flex-wrap items-center gap-2 lg:ml-auto lg:justify-end">
+              {selecionados.size > 0 ? (
+                <>
+                  <Button variant="outline" size="sm" onClick={() => setSelecionados(new Set())}>
+                    Limpar seleção
+                  </Button>
+                  <Button variant="destructive" size="sm" onClick={() => setConfirmandoLote(true)}>
+                    <Trash2 aria-hidden className="size-4" /> Excluir {selecionados.size}{" "}
+                    selecionado(s)
+                  </Button>
+                </>
+              ) : aptosNaLista.length > 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setSelecionados(new Set(aptosNaLista.map((produto) => produto.id)))
+                  }
+                >
+                  Selecionar {aptosNaLista.length} apto(s) à exclusão
+                </Button>
+              ) : null}
               <Select
                 value={ordenacao}
                 onValueChange={(valor) => setOrdenacao(valor as OrdenacaoValor)}
@@ -305,6 +403,8 @@ function ProdutosPage() {
                 produto={produto}
                 onExcluir={setProdutoExclusao}
                 onPromocao={setProdutoPromocao}
+                selecionado={selecionados.has(produto.id)}
+                onSelecionar={alternarSelecao}
               />
             ))}
           </div>
@@ -336,10 +436,63 @@ function ProdutosPage() {
           if (!aberto) setProdutoExclusao(null);
         }}
         titulo="Excluir produto"
-        descricao={`Tem certeza que deseja excluir "${produtoExclusao?.nome ?? ""}"? Esta ação não pode ser desfeita.`}
+        descricao={`Excluir definitivamente "${produtoExclusao?.nome ?? ""}"? Só é permitido com o estoque zerado há 7 dias. As vendas e movimentações antigas continuam com o nome e a foto preservados.`}
         confirmarLabel="Excluir"
         onConfirm={() => confirmarExclusao()}
       />
+
+      <ConfirmDialog
+        open={confirmandoLote}
+        onOpenChange={setConfirmandoLote}
+        titulo={`Excluir ${selecionados.size} produto(s)?`}
+        descricao="Cada produto é verificado no servidor (estoque zerado há 7 dias, fora de rascunho de aquisição). Os que não puderem ser excluídos aparecem no relatório com o motivo."
+        confirmarLabel="Excluir selecionados"
+        onConfirm={excluirSelecionados}
+      />
+
+      <Dialog
+        open={relatorioLote !== null}
+        onOpenChange={(aberto) => (aberto ? null : setRelatorioLote(null))}
+      >
+        <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Resultado da exclusão</DialogTitle>
+            <DialogDescription>
+              {relatorioLote
+                ? `${relatorioLote.excluidos} de ${relatorioLote.solicitados} produto(s) excluído(s); ${relatorioLote.bloqueados.length} bloqueado(s).`
+                : null}
+            </DialogDescription>
+          </DialogHeader>
+          {relatorioLote?.bloqueados.length ? (
+            <ul className="divide-y divide-border rounded-md border border-border text-sm">
+              {relatorioLote.bloqueados.map((bloqueio) => (
+                <li key={bloqueio.id} className="p-3">
+                  <p className="font-medium">
+                    {bloqueio.codProduto ?? bloqueio.id} {bloqueio.nome ? `— ${bloqueio.nome}` : ""}
+                  </p>
+                  <p className="text-muted-foreground">{bloqueio.mensagem}</p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <DialogFooter>
+            <Button onClick={() => setRelatorioLote(null)}>Fechar</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Page>
   );
+}
+
+/** Mensagem do bloqueio de exclusão vinda do backend, com a data em que fica apto (prazo dos 7 dias). */
+function mensagemDeBloqueio(err: unknown): string {
+  const base = mensagemDeErro(err, "Não foi possível excluir o produto.");
+  if (
+    err instanceof ApiError &&
+    err.detalhes?.["motivo"] === "PRAZO_NAO_CUMPRIDO" &&
+    typeof err.detalhes["aptoEm"] === "string"
+  ) {
+    return `${base} Poderá ser excluído a partir de ${formatarData(err.detalhes["aptoEm"])}.`;
+  }
+  return base;
 }

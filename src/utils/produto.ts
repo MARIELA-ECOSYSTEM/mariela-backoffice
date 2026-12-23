@@ -9,16 +9,6 @@ export function precoFinal(
   return produto.precoVenda;
 }
 
-/**
- * Margem sobre o preço de CUSTO — mesma fórmula do backend (`precos.util.ts`):
- * `((precoFinal - precoCusto) / precoCusto) * 100`. Ex.: custo R$100, venda
- * R$220 → 120%. `precoCusto <= 0` devolve 0 (evita Infinity/NaN).
- */
-export function calcularMargem(precoCusto: number, precoFinalValor: number): number {
-  if (!precoCusto || precoCusto <= 0) return 0;
-  return Number((((precoFinalValor - precoCusto) / precoCusto) * 100).toFixed(2));
-}
-
 export type StatusEstoque = "disponivel" | "baixo" | "sem-estoque";
 
 export function statusEstoque(quantidadeTotal: number): StatusEstoque {
@@ -33,9 +23,49 @@ export const LABEL_STATUS: Record<StatusEstoque, string> = {
   "sem-estoque": "Sem estoque",
 };
 
-/** Lucro em R$ sobre o preço vigente (promocional quando ativo). */
-export function lucroFinal(
-  produto: Pick<Produto, "ehPromocao" | "precoPromocional" | "precoVenda" | "precoCusto">,
-): number {
-  return Number((precoFinal(produto) - produto.precoCusto).toFixed(2));
+/** Aquisições — rótulo do custo do lote (real, estimado = preço ÷ 2,4 na abertura, ou desconhecido). */
+export function rotuloCustoDoLote(produto: Pick<Produto, "custo">): {
+  texto: string;
+  classificacao: "real" | "estimado" | "desconhecido";
+} {
+  const custo = produto.custo;
+  if (!custo || custo.unitario === null || custo.classificacao === "desconhecido")
+    return { texto: "Custo desconhecido", classificacao: "desconhecido" };
+  const valor = custo.unitario.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return custo.classificacao === "real"
+    ? { texto: `Custo ${valor}`, classificacao: "real" }
+    : { texto: `Custo estimado ${valor}`, classificacao: "estimado" };
+}
+
+/** Dias consecutivos com o produto zerado antes de poder ser excluído (regra do backend). */
+export const DIAS_ZERADO_PARA_EXCLUSAO = 7;
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Aquisições — quando o produto fica apto à exclusão física (só para EXIBIÇÃO; o backend revalida). Mesma regra do
+ * backend: 7 dias depois de `estoqueZeradoEm`; nunca estocado e sem aquisição: 7 dias depois do cadastro.
+ */
+export function aptoParaExclusaoEm(
+  produto: Pick<Produto, "quantidadeTotal" | "estoqueZeradoEm" | "aquisicaoId" | "criadoEm">,
+): Date | null {
+  if (produto.quantidadeTotal !== 0) return null;
+  if (produto.estoqueZeradoEm)
+    return new Date(
+      new Date(produto.estoqueZeradoEm).getTime() + DIAS_ZERADO_PARA_EXCLUSAO * DIA_MS,
+    );
+  if (!produto.aquisicaoId)
+    return new Date(new Date(produto.criadoEm).getTime() + DIAS_ZERADO_PARA_EXCLUSAO * DIA_MS);
+  return null;
+}
+
+/** Texto curto da contagem: "Apto à exclusão" ou "Zerado — apto em N dia(s)". `null` quando não está zerado. */
+export function situacaoExclusao(
+  produto: Pick<Produto, "quantidadeTotal" | "estoqueZeradoEm" | "aquisicaoId" | "criadoEm">,
+  agora = new Date(),
+): { apto: boolean; texto: string } | null {
+  const apto = aptoParaExclusaoEm(produto);
+  if (!apto) return null;
+  const restante = Math.ceil((apto.getTime() - agora.getTime()) / DIA_MS);
+  if (restante <= 0) return { apto: true, texto: "Apto à exclusão" };
+  return { apto: false, texto: `Zerado — apto em ${restante} ${restante === 1 ? "dia" : "dias"}` };
 }

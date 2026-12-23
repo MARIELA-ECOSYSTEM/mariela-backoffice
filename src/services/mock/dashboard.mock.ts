@@ -1,18 +1,8 @@
 import { registerMock } from "./mock-transport";
-import { agora, clonar, db } from "./db";
-import { precoFinal } from "@/utils/produto";
-import type {
-  DashboardClientes,
-  DashboardEstoque,
-  DashboardFornecedores,
-  DashboardVendas,
-  DashboardVendedores,
-  MesReferencia,
-  PessoaResumo,
-  PontoEvolucaoVendas,
-  RankingVendedor,
-  ResumoDashboard,
-} from "@/types/dashboard";
+import { db } from "./db";
+import { aptoParaExclusaoEm } from "@/utils/produto";
+import { listarAquisicoesMock } from "./aquisicoes.mock";
+import type { MesReferencia, PontoEvolucaoVendas, ResumoDashboard } from "@/types/dashboard";
 import type { VendaResumo } from "@/types/venda";
 
 const MESES_DISPONIVEIS = 6;
@@ -54,8 +44,10 @@ function doMes(vendas: VendaResumo[], chave: string): VendaResumo[] {
   return vendas.filter((venda) => chaveMes(new Date(venda.dataVenda)) === chave);
 }
 
+const arred = (valor: number) => Math.round(valor * 100) / 100;
+
 function somar(vendas: VendaResumo[]): number {
-  return Number(vendas.reduce((total, venda) => total + venda.valorFinal, 0).toFixed(2));
+  return arred(vendas.reduce((total, venda) => total + venda.valorFinal, 0));
 }
 
 function evolucaoDoMes(vendas: VendaResumo[], chave: string): PontoEvolucaoVendas[] {
@@ -68,183 +60,71 @@ function evolucaoDoMes(vendas: VendaResumo[], chave: string): PontoEvolucaoVenda
       data: `${chave}-${String(dia).padStart(2, "0")}`,
       label: `${String(dia).padStart(2, "0")}/${String(mes).padStart(2, "0")}`,
       vendas: doDia.length,
-      faturamento: somar(doDia),
+      receitaBruta: somar(doDia),
     });
   }
   return pontos;
 }
 
-function resumoVendas(chaveSolicitada: string): DashboardVendas {
-  const disponiveis = mesesDisponiveis();
-  const chave = disponiveis.some((mes) => mes.valor === chaveSolicitada)
-    ? chaveSolicitada
-    : disponiveis[0]!.valor;
-
-  const vendas = faturaveis();
-  const hoje = new Date();
-  hoje.setHours(0, 0, 0, 0);
-  const inicioSemana = new Date(hoje);
-  inicioSemana.setDate(inicioSemana.getDate() - 6);
-
-  const doDia = vendas.filter((venda) => new Date(venda.dataVenda) >= hoje);
-  const daSemana = vendas.filter((venda) => new Date(venda.dataVenda) >= inicioSemana);
-  const doMesAtual = doMes(vendas, chave);
-  const doMesAnterior = doMes(vendas, mesAnterior(chave));
-
-  const faturamentoMes = somar(doMesAtual);
-  const faturamentoMesAnterior = somar(doMesAnterior);
-
-  return {
-    mesReferencia: chave,
-    mesLabel: labelMes(chave),
-    mesesDisponiveis: disponiveis,
-    vendasHoje: doDia.length,
-    faturamentoHoje: somar(doDia),
-    vendasSemana: daSemana.length,
-    faturamentoSemana: somar(daSemana),
-    vendasMes: doMesAtual.length,
-    faturamentoMes,
-    ticketMedioMes: doMesAtual.length ? Number((faturamentoMes / doMesAtual.length).toFixed(2)) : 0,
-    vendasMesAnterior: doMesAnterior.length,
-    faturamentoMesAnterior,
-    crescimentoMensalPercentual: faturamentoMesAnterior
-      ? Number(
-          (((faturamentoMes - faturamentoMesAnterior) / faturamentoMesAnterior) * 100).toFixed(2),
-        )
-      : 0,
-    evolucao: evolucaoDoMes(doMesAtual, chave),
-    ultimasVendas: clonar(
-      [...db.vendas]
-        .sort((a, b) => new Date(b.dataVenda).getTime() - new Date(a.dataVenda).getTime())
-        .slice(0, 6),
-    ),
-  };
-}
-
-function resumoEstoque(): DashboardEstoque {
-  const produtos = db.produtos;
-  const pecasEmEstoque = produtos.reduce((total, p) => total + p.quantidadeTotal, 0);
-  const custoEstoque = produtos.reduce((total, p) => total + p.precoCusto * p.quantidadeTotal, 0);
-  const vendaPotencial = produtos.reduce(
-    (total, p) => total + precoFinal(p) * p.quantidadeTotal,
-    0,
-  );
-
-  return {
-    produtosCadastrados: produtos.length,
-    variantesCadastradas: produtos.reduce((total, p) => total + p.variantes.length, 0),
-    pecasEmEstoque,
-    produtosSemEstoque: produtos.filter((p) => p.quantidadeTotal === 0).length,
-    custoEstoque: Number(custoEstoque.toFixed(2)),
-    vendaPotencial: Number(vendaPotencial.toFixed(2)),
-    lucroPotencial: Number((vendaPotencial - custoEstoque).toFixed(2)),
-    // Margem ponderada pelo estoque: (potencial - custo) / potencial.
-    margemMediaPercentual: vendaPotencial
-      ? Number((((vendaPotencial - custoEstoque) / vendaPotencial) * 100).toFixed(2))
-      : 0,
-    ticketMedioEstoque: pecasEmEstoque ? Number((vendaPotencial / pecasEmEstoque).toFixed(2)) : 0,
-  };
-}
-
-function recentes(
-  lista: { id: string; nome: string; foto: string | null; ativo: boolean; criadoEm: string }[],
-  detalheDe: (id: string) => string,
-): PessoaResumo[] {
-  return [...lista]
-    .sort((a, b) => new Date(b.criadoEm).getTime() - new Date(a.criadoEm).getTime())
-    .slice(0, 5)
-    .map((item) => ({
-      id: item.id,
-      nome: item.nome,
-      foto: item.foto,
-      ativo: item.ativo,
-      criadoEm: item.criadoEm,
-      detalhe: detalheDe(item.id),
-    }));
-}
-
-function resumoClientes(chave: string): DashboardClientes {
-  const clientes = db.clientes;
-  const vendasDoMes = doMes(faturaveis(), chave);
-  const compradoras = new Set(
-    vendasDoMes.map((venda) => venda.clienteId).filter((id): id is string => Boolean(id)),
-  );
-  const faturamentoIdentificado = somar(vendasDoMes.filter((venda) => venda.clienteId));
-
-  return {
-    cadastrados: clientes.length,
-    // Clientes não possuem status ativo/inativo — todo cadastro é considerado ativo.
-    ativos: clientes.length,
-    inativos: 0,
-    novosNoMes: clientes.filter((cliente) => chaveMes(new Date(cliente.criadoEm)) === chave).length,
-    compraramNoMes: compradoras.size,
-    ticketMedioPorCliente: compradoras.size
-      ? Number((faturamentoIdentificado / compradoras.size).toFixed(2))
-      : 0,
-    recentes: recentes(
-      clientes.map((cliente) => ({ ...cliente, ativo: true })),
-      (id) => db.clientes.find((cliente) => cliente.id === id)?.telefone ?? "",
-    ),
-  };
-}
-
-function resumoFornecedores(): DashboardFornecedores {
-  const fornecedores = db.fornecedores;
-  return {
-    cadastrados: fornecedores.length,
-    // Fornecedor não possui status: o indicador passa a medir vínculo com produtos.
-    ativos: fornecedores.filter((f) => f.produtosVinculados > 0).length,
-    inativos: fornecedores.filter((f) => f.produtosVinculados === 0).length,
-    recentes: recentes(
-      fornecedores.map((fornecedor) => ({ ...fornecedor, ativo: true })),
-      (id) => {
-        const produtos = db.produtos.filter((produto) => produto.fornecedorId === id).length;
-        return `${produtos} ${produtos === 1 ? "produto" : "produtos"}`;
-      },
-    ),
-  };
-}
-
-function resumoVendedores(chave: string): DashboardVendedores {
-  const vendedores = db.vendedores;
-  const vendasDoMes = doMes(faturaveis(), chave);
-
-  const ranking: RankingVendedor[] = vendedores
-    .map((vendedor) => {
-      const suas = vendasDoMes.filter((venda) => venda.vendedorId === vendedor.id);
-      const faturamento = somar(suas);
-      return {
-        vendedorId: vendedor.id,
-        nome: vendedor.nome,
-        foto: vendedor.foto,
-        vendas: suas.length,
-        faturamento,
-        ticketMedio: suas.length ? Number((faturamento / suas.length).toFixed(2)) : 0,
-      };
-    })
-    .filter((item) => item.vendas > 0)
-    .sort((a, b) => b.faturamento - a.faturamento);
-
-  return {
-    cadastrados: vendedores.length,
-    ativos: vendedores.filter((v) => v.ativo).length,
-    inativos: vendedores.filter((v) => !v.ativo).length,
-    ranking,
-  };
-}
-
-/** Contrato: GET /dashboard/resumo?mes=YYYY-MM */
+/** Contrato: GET /dashboard/resumo?mes=YYYY-MM — Dashboard SIMPLES (spec v3, seção 15.1). */
 export function registerDashboardMocks(): void {
   registerMock("GET", "/dashboard/resumo", ({ query }) => {
-    const vendas = resumoVendas(String(query["mes"] ?? ""));
+    const meses = mesesDisponiveis();
+    const pedido = String(query["mes"] ?? "");
+    const mesReferencia = meses.some((m) => m.valor === pedido) ? pedido : meses[0]!.valor;
+    const vendas = faturaveis();
+    const doMesAtual = doMes(vendas, mesReferencia);
+    const anterior = doMes(vendas, mesAnterior(mesReferencia));
+    const hoje = new Date().toDateString();
+    const vendasHoje = vendas.filter((v) => new Date(v.dataVenda).toDateString() === hoje);
+    const receitaBruta = somar(doMesAtual);
+    const receitaBrutaMesAnterior = somar(anterior);
+    const estoque = db.produtos.reduce(
+      (acc, p) => {
+        const custo = p.custo;
+        acc.pecas += p.quantidadeTotal;
+        if (custo?.unitario != null && custo.classificacao === "real")
+          acc.valorCustoReal += custo.unitario * p.quantidadeTotal;
+        else if (custo?.unitario != null && custo.classificacao === "estimado")
+          acc.valorCustoEstimado += custo.unitario * p.quantidadeTotal;
+        else acc.pecasSemCusto += p.quantidadeTotal;
+        return acc;
+      },
+      { pecas: 0, valorCustoReal: 0, valorCustoEstimado: 0, pecasSemCusto: 0 },
+    );
+    const aquisicoesMes = listarAquisicoesMock().filter(
+      (a) => a.situacao === "confirmada" && a.data.slice(0, 7) === mesReferencia,
+    );
     const resumo: ResumoDashboard = {
-      demonstracao: true,
-      geradoEm: agora(),
-      vendas,
-      estoque: resumoEstoque(),
-      clientes: resumoClientes(vendas.mesReferencia),
-      fornecedores: resumoFornecedores(),
-      vendedores: resumoVendedores(vendas.mesReferencia),
+      mesReferencia,
+      mesLabel: labelMes(mesReferencia),
+      mesesDisponiveis: meses,
+      vendasHoje: { quantidade: vendasHoje.length, receitaBruta: somar(vendasHoje) },
+      mes: {
+        vendas: doMesAtual.length,
+        receitaBruta,
+        receitaLiquida: arred(receitaBruta - doMesAtual.reduce((t, v) => t + v.valorDevolvido, 0)),
+        ticketMedio: doMesAtual.length ? arred(receitaBruta / doMesAtual.length) : 0,
+        receitaBrutaMesAnterior,
+        variacaoPercentual: receitaBrutaMesAnterior
+          ? arred(((receitaBruta - receitaBrutaMesAnterior) / receitaBrutaMesAnterior) * 100)
+          : null,
+      },
+      estoque: {
+        ...estoque,
+        valorCustoReal: arred(estoque.valorCustoReal),
+        valorCustoEstimado: arred(estoque.valorCustoEstimado),
+      },
+      aquisicoesMes: {
+        quantidade: aquisicoesMes.length,
+        pecas: aquisicoesMes.reduce((t, a) => t + a.quantidadeUnidades, 0),
+        desembolso: arred(aquisicoesMes.reduce((t, a) => t + a.desembolsoTotal, 0)),
+      },
+      aptosExclusao: db.produtos.filter((p) => {
+        const apto = aptoParaExclusaoEm(p);
+        return apto !== null && apto.getTime() <= Date.now();
+      }).length,
+      evolucao: evolucaoDoMes(doMesAtual, mesReferencia),
     };
     return { data: resumo };
   });

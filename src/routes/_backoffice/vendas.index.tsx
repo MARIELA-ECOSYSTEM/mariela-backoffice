@@ -1,7 +1,7 @@
 import { FORMAS_PAGAMENTO, rotuloForma } from "@/utils/forma-pagamento";
 import { useEffect, useMemo, useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { AlertTriangle, BadgeDollarSign, Ban, Clock3, Receipt, TicketPercent } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { Page } from "@/components/layout/page";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,12 +13,11 @@ import {
 } from "@/components/ui/select";
 import { DataToolbar, NotaDemonstracao, Paginacao } from "@/components/common/data-toolbar";
 import { EmptyState, ErrorState } from "@/components/common/states";
-import { Metrica } from "@/components/dashboard/metrica";
 import { PainelFiltros } from "@/components/filtros/painel-filtros";
 import { useFiltrosFacetados } from "@/hooks/use-filtros-facetados";
 import { opcoesDe, opcoesDeValores, type GrupoFacetaDef } from "@/lib/filtros/facetas";
 import { VendaCard, VendasGrid, VendasGridSkeleton } from "@/components/vendas/venda-card";
-import { useEstatisticasVendas, useVendas } from "@/hooks/use-vendas";
+import { useVendas } from "@/hooks/use-vendas";
 import { useVendedores } from "@/hooks/use-vendedores";
 import { useClientes } from "@/hooks/use-cadastros";
 import { LABEL_STATUS_VENDA, STATUS_VENDA, type VendaResumo } from "@/types/venda";
@@ -65,7 +64,6 @@ const POR_PAGINA = 12;
 const ATRASO_BUSCA_MS = 300;
 
 function VendasPage() {
-  const { data: estatisticas } = useEstatisticasVendas();
   const { data: vendedores } = useVendedores();
   const { data: clientes } = useClientes();
 
@@ -216,53 +214,6 @@ function VendasPage() {
         As vendas são criadas no <strong>MARIELA PDV</strong>. Aqui o backoffice apenas consulta,
         baixa parcelas e registra cancelamentos/devoluções.
       </NotaDemonstracao>
-
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
-        <Metrica
-          rotulo="Faturamento"
-          valor={estatisticas?.faturamento ?? 0}
-          tipo="valor"
-          icone={BadgeDollarSign}
-          destaque
-          detalhe={`${estatisticas?.totalVendas ?? 0} venda(s) no período total`}
-        />
-        <Metrica
-          rotulo="Ticket médio"
-          valor={estatisticas?.ticketMedio ?? 0}
-          tipo="valor"
-          icone={Receipt}
-          detalhe={`${estatisticas?.itensVendidos ?? 0} peça(s) vendida(s)`}
-        />
-        <Metrica
-          rotulo="Em pagamento"
-          valor={estatisticas?.vendasEmPagamento ?? 0}
-          tipo="quantidade"
-          unidade="venda(s)"
-          icone={Clock3}
-          detalhe={`Em aberto: ${(estatisticas?.valorEmAberto ?? 0).toLocaleString("pt-BR", {
-            style: "currency",
-            currency: "BRL",
-          })}`}
-        />
-        <Metrica
-          rotulo="Canceladas"
-          valor={estatisticas?.vendasCanceladas ?? 0}
-          tipo="quantidade"
-          unidade="venda(s)"
-          icone={Ban}
-          detalhe={`Valor cancelado: ${(estatisticas?.valorCancelado ?? 0).toLocaleString("pt-BR", {
-            style: "currency",
-            currency: "BRL",
-          })}`}
-        />
-        <Metrica
-          rotulo="Desconto concedido"
-          valor={estatisticas?.descontoConcedido ?? 0}
-          tipo="valor"
-          icone={TicketPercent}
-          detalhe="Promoções e descontos do operador"
-        />
-      </div>
 
       <DataToolbar
         busca={busca}

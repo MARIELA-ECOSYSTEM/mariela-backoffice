@@ -13,18 +13,11 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { Field } from "@/components/common/field";
 import { CODIGO_AUTOMATICO, formatarCodigoVariante } from "@/lib/codigos";
 import { varianteSchema, type VarianteFormValues } from "@/schemas/produto.schema";
-import { useConfiguracoes } from "@/hooks/use-configuracoes";
+import { SeletorComCriacao } from "@/components/common/seletor-com-criacao";
 import { useAtualizarVariante, useCriarVariante } from "@/hooks/use-variantes";
 import { mensagemDeErro } from "@/services/api/client";
 import { aplicarErrosDeCampo } from "@/lib/erros-formulario";
@@ -47,7 +40,6 @@ export function VarianteDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const { data: configuracoes } = useConfiguracoes();
   const criar = useCriarVariante(produtoId);
   const atualizar = useAtualizarVariante(produtoId);
   const editando = Boolean(variante);
@@ -120,21 +112,15 @@ export function VarianteDialog({
           </div>
 
           <Field id="cor" label="Cor" erro={form.formState.errors.cor?.message}>
-            <Select
-              value={form.watch("cor")}
-              onValueChange={(valor) => form.setValue("cor", valor, { shouldValidate: true })}
-            >
-              <SelectTrigger id="cor" aria-label="Cor">
-                <SelectValue placeholder="Selecione a cor" />
-              </SelectTrigger>
-              <SelectContent>
-                {(configuracoes?.cores ?? []).map((cor) => (
-                  <SelectItem key={cor} value={cor}>
-                    {cor}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {/* Aquisições (spec v3, seção 9.3) — "+ Adicionar" cadastra a cor nas configurações sem sair do fluxo. */}
+            <SeletorComCriacao
+              id="cor"
+              lista="cores"
+              ariaLabel="Cor"
+              placeholder="Selecione a cor"
+              valor={form.watch("cor")}
+              onChange={(valor) => form.setValue("cor", valor, { shouldValidate: true })}
+            />
           </Field>
 
           <p className="text-xs text-muted-foreground">

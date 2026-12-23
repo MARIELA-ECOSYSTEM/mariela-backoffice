@@ -33,10 +33,6 @@ export const produtoSchema = z.object({
   colecaoId: z.string().optional(),
   campanhaId: z.string().optional(),
   fornecedorId: z.string().optional(),
-  precoCusto: precoComDuasCasas.refine(
-    (valor) => valor > 0,
-    "Preço de custo deve ser maior que zero.",
-  ),
   precoVenda: precoComDuasCasas.refine(
     (valor) => valor > 0,
     "Preço de venda deve ser maior que zero.",

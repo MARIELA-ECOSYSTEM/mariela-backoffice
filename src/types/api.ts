@@ -49,6 +49,8 @@ export interface ApiErrorPayload {
    * `Access-Control-Expose-Headers`; sem isso fica `null` e quem trata o 429 usa a janela conhecida do limite.
    */
   retryAfterSegundos?: number | null;
+  /** Aquisições — informação estruturada do 409 (ex.: `motivo`, `minimo`, `aptoEm`), quando o backend envia. */
+  detalhes?: Record<string, unknown> | undefined;
 }
 
 export class ApiError extends Error {
@@ -57,6 +59,7 @@ export class ApiError extends Error {
   readonly errors: ApiFieldError[];
   /** Fase 22.8.9.9.2 (M2) — ver `ApiErrorPayload.retryAfterSegundos`. */
   readonly retryAfterSegundos: number | null;
+  readonly detalhes: Record<string, unknown> | null;
 
   constructor(payload: ApiErrorPayload) {
     super(payload.message);
@@ -65,6 +68,7 @@ export class ApiError extends Error {
     this.code = payload.code;
     this.errors = payload.errors ?? [];
     this.retryAfterSegundos = payload.retryAfterSegundos ?? null;
+    this.detalhes = payload.detalhes ?? null;
   }
 
   static validation(message: string, errors: ApiFieldError[] = []): ApiError {

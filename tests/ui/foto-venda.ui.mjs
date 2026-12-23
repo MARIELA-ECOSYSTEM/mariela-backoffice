@@ -1,13 +1,14 @@
 /**
- * Fase 7.1 — testes de INTERFACE da foto preservada no item da venda (cópia reduzida `fotoSnapshot`), no app real
- * (React, roteador, React Query, cliente HTTP) rodando no Vite local e dirigido pelo Chrome do sistema via Playwright.
+ * Aquisições (spec v3, seção 13) — testes de INTERFACE da foto do item da venda, no app real (React, roteador, React
+ * Query, cliente HTTP) rodando no Vite local e dirigido pelo Chrome do sistema via Playwright. Substitui a suíte da
+ * Fase 7.1 (cópia reduzida por venda, `fotoSnapshot`, removida): o backend RESOLVE `foto` na leitura — a fotografia
+ * principal ATUAL do produto ou, depois da exclusão física, a foto histórica preservada (`historico/…`).
  *
  * Executar:  node --test --test-concurrency=1 tests/ui/foto-venda.ui.mjs
  *
  * Isolamento — NENHUMA chamada real: a API é um backend FALSO em memória num caminho fictício da própria origem, e as
  * imagens são servidas por outro caminho fictício (`/__midia_ficticia__/...`), o que permite verificar EXATAMENTE quais
- * arquivos o navegador pediu (a ampliação nunca pode pedir o original da galeria). Qualquer requisição para fora de
- * `localhost` é abortada e reprova o teste.
+ * arquivos o navegador pediu. Qualquer requisição para fora de `localhost` é abortada e reprova o teste.
  */
 import { after, before, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -41,34 +42,18 @@ const PNG_1X1 = Buffer.from(
 
 const VENDA = "65f1a2b3c4d5e6f7a8b90001";
 const VENDA_ANTIGA = "65f1a2b3c4d5e6f7a8b90002";
-const URL_ORIGINAL_AZUL = `${MIDIA}/products/p1/original-azul.png`;
-const URL_ORIGINAL_PRETA = `${MIDIA}/products/p1/original-preta.png`;
-const URL_SNAP_AZUL = `${MIDIA}/sales-snapshots/${VENDA}/item-azul.webp`;
-const URL_SNAP_PRETA = `${MIDIA}/sales-snapshots/${VENDA}/item-preta.webp`;
-const URL_SNAP_QUEBRADA = `${MIDIA}/sales-snapshots/${VENDA}/item-quebrada.webp`;
-const URL_LEGADO_EXISTE = `${MIDIA}/products/p2/legado-existe.png`;
-const URL_LEGADO_EXCLUIDA = `${MIDIA}/products/p2/legado-excluida.png`;
+/** Principal ATUAL da galeria de cada produto (o que o backend devolve enquanto o produto existe). */
+const URL_CAPA_AZUL = `${MIDIA}/products/p1/capa-azul.png`;
+const URL_CAPA_PRETA = `${MIDIA}/products/p2/capa-preta.png`;
+/** Foto histórica de um produto excluído fisicamente (versão excluída, ajuste A-1). */
+const URL_HISTORICA = `${MIDIA}/historico/p3-v7.webp`;
+/** Arquivo que não existe mais no storage. */
+const URL_QUEBRADA = `${MIDIA}/products/p4/quebrada.png`;
 
-function snapshot(estado, url = null, largura = null, altura = null) {
+function item(id, nome, cor, foto) {
   return {
-    estado,
-    origemMidiaId: "midia-ficticia",
-    url,
-    largura,
-    altura,
-    tamanho: url ? 15_000 : null,
-    contentType: url ? "image/webp" : null,
-    tentativas: estado === "gerada" ? 0 : 1,
-    ultimoErro: estado === "gerada" ? null : "storage_indisponivel:gravar",
-    geradaEm: url ? "2026-12-10T14:00:05.000Z" : null,
-    atualizadoEm: "2026-12-10T14:00:05.000Z",
-  };
-}
-
-function item(id, nome, cor, foto, fotoSnapshot) {
-  const base = {
     id,
-    produtoId: "p1",
+    produtoId: `prod-${id}`,
     codProduto: "PRD-0001",
     nome,
     categoria: "Vestidos",
@@ -85,8 +70,6 @@ function item(id, nome, cor, foto, fotoSnapshot) {
     subtotal: 100,
     quantidadeDevolvida: 0,
   };
-  // `undefined` = venda anterior à Fase 7.1 sem o campo no JSON.
-  return fotoSnapshot === undefined ? base : { ...base, fotoSnapshot };
 }
 
 function venda(id, codigo, itens) {
@@ -145,50 +128,17 @@ function criarBackend() {
     [
       VENDA,
       venda(VENDA, "VND-2026-12-10-000101", [
-        item(
-          "item-azul",
-          "Vestido Azul Fictício",
-          "Azul",
-          URL_ORIGINAL_AZUL,
-          snapshot("gerada", URL_SNAP_AZUL, 640, 427),
-        ),
-        item(
-          "item-preta",
-          "Vestido Preto Fictício",
-          "Preto",
-          URL_ORIGINAL_PRETA,
-          snapshot("gerada", URL_SNAP_PRETA, 427, 640),
-        ),
-        item(
-          "item-pendente",
-          "Saia Pendente Fictícia",
-          "Azul",
-          URL_ORIGINAL_AZUL,
-          snapshot("pendente"),
-        ),
-        item("item-falhou", "Saia Falhou Fictícia", "Azul", URL_ORIGINAL_AZUL, snapshot("falhou")),
-        item("item-sem-foto", "Blusa Sem Foto Fictícia", "Verde", null, null),
-        item(
-          "item-quebrada",
-          "Blusa Quebrada Fictícia",
-          "Rosa",
-          URL_ORIGINAL_AZUL,
-          snapshot("gerada", URL_SNAP_QUEBRADA, 640, 640),
-        ),
+        item("item-azul", "Vestido Azul Fictício", "Azul", URL_CAPA_AZUL),
+        item("item-preta", "Vestido Preto Fictício", "Preto", URL_CAPA_PRETA),
+        item("item-excluido", "Saia Excluída Fictícia", "Azul", URL_HISTORICA),
+        item("item-sem-foto", "Blusa Sem Foto Fictícia", "Verde", null),
+        item("item-quebrada", "Blusa Quebrada Fictícia", "Rosa", URL_QUEBRADA),
       ]),
     ],
     [
       VENDA_ANTIGA,
       venda(VENDA_ANTIGA, "VND-2025-05-01-000007", [
-        item("item-legado", "Vestido Legado Fictício", "Azul", URL_LEGADO_EXISTE, undefined),
-        item(
-          "item-legado-excluida",
-          "Vestido Excluído Fictício",
-          "Preto",
-          URL_LEGADO_EXCLUIDA,
-          undefined,
-        ),
-        item("item-legado-sem-foto", "Blusa Antiga Fictícia", null, null, undefined),
+        item("item-antigo", "Blusa Antiga Fictícia", null, null),
       ]),
     ],
   ]);
@@ -307,9 +257,8 @@ async function novaSessao(viewport = { width: 1366, height: 1000 }) {
     (route) => {
       const caminho = new URL(route.request().url()).pathname;
       midias.push(caminho);
-      // Arquivos que NÃO existem mais no storage: os originais da galeria da venda nova (excluídos/substituídos na
-      // galeria depois da venda), o original legado apagado e uma cópia que não carrega.
-      if (/original-(azul|preta)\.png$|legado-excluida\.png$|item-quebrada\.webp$/.test(caminho)) {
+      // Arquivo que NÃO existe mais no storage.
+      if (/quebrada\.png$/.test(caminho)) {
         return route.fulfill({ status: 404, contentType: "text/plain", body: "não existe" });
       }
       return route.fulfill({ status: 200, contentType: "image/png", body: PNG_1X1 });
@@ -348,98 +297,80 @@ const caminho = (url) => new URL(url).pathname;
 
 // ─── Testes ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-describe("Fase 7.1 — foto preservada no item da venda (Backoffice)", () => {
-  test("miniatura da cópia preservada (cada item com a SUA cópia), mesmo com os originais da galeria já excluídos/substituídos; o original nunca é pedido", async () => {
+describe("Aquisições — foto do item da venda resolvida na leitura (Backoffice)", () => {
+  test("miniatura da principal ATUAL de cada produto; nenhuma cópia por venda é pedida", async () => {
     const s = await novaSessao();
     try {
       await s.abrirVenda(VENDA);
       const azul = s.linha("Vestido Azul Fictício").getByTestId("foto-item-venda-miniatura");
       const preta = s.linha("Vestido Preto Fictício").getByTestId("foto-item-venda-miniatura");
       await azul.waitFor();
-      assert.equal(await azul.getAttribute("src"), URL_SNAP_AZUL);
-      assert.equal(await preta.getAttribute("src"), URL_SNAP_PRETA);
+      assert.equal(await azul.getAttribute("src"), URL_CAPA_AZUL);
+      assert.equal(await preta.getAttribute("src"), URL_CAPA_PRETA);
       await esperarAte(
         () =>
-          s.midias.includes(caminho(URL_SNAP_AZUL)) && s.midias.includes(caminho(URL_SNAP_PRETA)),
+          s.midias.includes(caminho(URL_CAPA_AZUL)) && s.midias.includes(caminho(URL_CAPA_PRETA)),
         "miniaturas carregadas",
       );
       assert.equal(await azul.evaluate((img) => img.complete && img.naturalWidth > 0), true);
       assert.equal(
-        s.midias.some((p) => p.startsWith("/__midia_ficticia__/products/")),
+        s.midias.some((p) => p.includes("/sales-snapshots/")),
         false,
-        `original pedido: ${s.midias.join(", ")}`,
+        `cópia por venda pedida: ${s.midias.join(", ")}`,
       );
     } finally {
       await s.encerrar();
     }
   });
 
-  test("clique amplia SOMENTE a cópia (mesma URL, dimensões dela); fechar devolve à tela", async () => {
+  test("produto excluído: miniatura da foto HISTÓRICA preservada, com ampliação", async () => {
     const s = await novaSessao();
     try {
       await s.abrirVenda(VENDA);
+      const historica = s.linha("Saia Excluída Fictícia").getByTestId("foto-item-venda-miniatura");
+      await historica.waitFor();
+      assert.equal(await historica.getAttribute("src"), URL_HISTORICA);
       await s.pagina
-        .getByRole("button", { name: "Ampliar foto de Vestido Preto Fictício — Preto" })
+        .getByRole("button", { name: "Ampliar foto de Saia Excluída Fictícia — Azul" })
         .click();
-      const dialogo = s.pagina.getByRole("dialog", { name: "Vestido Preto Fictício" });
-      await dialogo.waitFor();
+      const dialogo = s.pagina.getByRole("dialog", { name: "Saia Excluída Fictícia" });
       const ampliada = dialogo.getByTestId("foto-item-venda-ampliada");
       await ampliada.waitFor();
-      assert.equal(await ampliada.getAttribute("src"), URL_SNAP_PRETA);
-      assert.equal(await ampliada.getAttribute("width"), "427");
-      assert.equal(await ampliada.getAttribute("height"), "640");
-      await dialogo.getByText("foto registrada no momento da venda").waitFor();
+      assert.equal(await ampliada.getAttribute("src"), URL_HISTORICA);
+      await dialogo.getByText("fotografia principal do produto").waitFor();
       await s.pagina.keyboard.press("Escape");
       await dialogo.waitFor({ state: "hidden" });
-      assert.equal(
-        s.midias.some((p) => p.startsWith("/__midia_ficticia__/products/")),
-        false,
-        `original pedido: ${s.midias.join(", ")}`,
-      );
     } finally {
       await s.encerrar();
     }
   });
 
-  test("sem cópia ainda (pendente), cópia impossível (falhou) e item sem foto: fallback, sem pedir imagem nenhuma", async () => {
+  test("item sem foto (inclusive venda antiga): fallback, sem pedir imagem nem oferecer ampliação", async () => {
     const s = await novaSessao();
     try {
       await s.abrirVenda(VENDA);
-      await s.pagina
-        .getByRole("img", { name: "Saia Pendente Fictícia — Azul (foto da venda em preparo)" })
-        .waitFor();
-      await s.pagina
-        .getByRole("img", { name: "Saia Falhou Fictícia — Azul (foto da venda indisponível)" })
-        .waitFor();
       await s.pagina
         .getByRole("img", { name: "Blusa Sem Foto Fictícia — Verde (sem foto)" })
         .waitFor();
-      for (const nome of [
-        "Saia Pendente Fictícia",
-        "Saia Falhou Fictícia",
-        "Blusa Sem Foto Fictícia",
-      ]) {
-        assert.equal(await s.linha(nome).locator("img").count(), 0, nome);
-        assert.equal(
-          await s
-            .linha(nome)
-            .getByRole("button", { name: /Ampliar foto/ })
-            .count(),
-          0,
-          nome,
-        );
-      }
-      await dormir(300);
+      assert.equal(await s.linha("Blusa Sem Foto Fictícia").locator("img").count(), 0);
       assert.equal(
-        s.midias.some((p) => p.startsWith("/__midia_ficticia__/products/")),
-        false,
+        await s
+          .linha("Blusa Sem Foto Fictícia")
+          .getByRole("button", { name: /Ampliar foto/ })
+          .count(),
+        0,
       );
+      await s.abrirVenda(VENDA_ANTIGA);
+      await s.pagina
+        .getByRole("img", { name: "Blusa Antiga Fictícia — cor única (sem foto)" })
+        .waitFor();
+      assert.equal(await s.pagina.getByRole("button", { name: /Ampliar foto/ }).count(), 0);
     } finally {
       await s.encerrar();
     }
   });
 
-  test("falha ao carregar a cópia (ex.: arquivo indisponível): fallback no lugar da miniatura, tela intacta", async () => {
+  test("falha ao carregar a imagem (arquivo indisponível): fallback no lugar da miniatura, tela intacta", async () => {
     const s = await novaSessao();
     try {
       await s.abrirVenda(VENDA);
@@ -450,34 +381,10 @@ describe("Fase 7.1 — foto preservada no item da venda (Backoffice)", () => {
         await s.linha("Blusa Quebrada Fictícia").getByTestId("foto-item-venda-miniatura").count(),
         0,
       );
-      assert.ok(s.midias.includes(caminho(URL_SNAP_QUEBRADA)));
-      // As demais miniaturas continuam.
+      assert.ok(s.midias.includes(caminho(URL_QUEBRADA)));
       assert.equal(
         await s.linha("Vestido Azul Fictício").getByTestId("foto-item-venda-miniatura").count(),
         1,
-      );
-    } finally {
-      await s.encerrar();
-    }
-  });
-
-  test("venda ANTIGA (sem fotoSnapshot): miniatura da URL gravada como antes, sem ampliação; arquivo excluído → fallback", async () => {
-    const s = await novaSessao();
-    try {
-      await s.abrirVenda(VENDA_ANTIGA);
-      const legado = s.linha("Vestido Legado Fictício").getByTestId("foto-item-venda-legado");
-      await legado.waitFor();
-      assert.equal(await legado.getAttribute("src"), URL_LEGADO_EXISTE);
-      await s.pagina
-        .getByRole("img", { name: "Vestido Excluído Fictício — Preto (imagem indisponível)" })
-        .waitFor();
-      await s.pagina
-        .getByRole("img", { name: "Blusa Antiga Fictícia — cor única (sem foto)" })
-        .waitFor();
-      assert.equal(await s.pagina.getByRole("button", { name: /Ampliar foto/ }).count(), 0);
-      assert.equal(
-        s.midias.some((p) => p.startsWith("/__midia_ficticia__/sales-snapshots/")),
-        false,
       );
     } finally {
       await s.encerrar();
@@ -497,7 +404,6 @@ describe("Fase 7.1 — foto preservada no item da venda (Backoffice)", () => {
       );
       const larguraDocumento = await s.pagina.evaluate(() => document.documentElement.scrollWidth);
       assert.ok(larguraDocumento <= 390, `rolagem horizontal: ${larguraDocumento}px`);
-
       await s.pagina
         .getByRole("button", { name: "Ampliar foto de Vestido Azul Fictício — Azul" })
         .click();

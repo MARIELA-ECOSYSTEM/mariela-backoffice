@@ -80,25 +80,6 @@ export interface VendaResumo {
   status: StatusVenda;
 }
 
-/**
- * Fase 7.1 — cópia reduzida (WebP, até 640×640) da foto da variante vendida, preservada com a venda no R2
- * (`sales-snapshots/`), independente da galeria. `url`/dimensões só existem com `estado: "gerada"` (o arquivo existe).
- * `pendente`: a cópia ainda está sendo gerada (ou aguarda retentativa); `falhou`: definitivo — a tela usa o fallback.
- */
-export interface FotoSnapshotItem {
-  estado: "pendente" | "gerada" | "falhou";
-  origemMidiaId: string | null;
-  url: string | null;
-  largura: number | null;
-  altura: number | null;
-  tamanho: number | null;
-  contentType: string | null;
-  tentativas: number;
-  ultimoErro: string | null;
-  geradaEm: string | null;
-  atualizadoEm: string;
-}
-
 /** Item da venda — SNAPSHOT histórico: preços da época, nunca recalculados. */
 export interface ItemVenda {
   id: string;
@@ -110,13 +91,11 @@ export interface ItemVenda {
   codVariante: string | null;
   cor: string | null;
   tamanho: string | null;
-  /** URL da foto da GALERIA no momento da venda (Fase 7) — pode deixar de existir se a foto for excluída. */
-  foto: string | null;
   /**
-   * Fase 7.1 — cópia preservada da foto vendida. `null`/ausente: item sem foto ou venda anterior à Fase 7.1.
-   * Opcional só por compatibilidade com respostas antigas em cache; o backend sempre envia (padrão `null`).
+   * Aquisições — foto RESOLVIDA pelo backend na leitura: a fotografia principal ATUAL do produto (trocar a principal
+   * muda o histórico) ou, depois da exclusão física, a foto histórica preservada. Não há mais cópia por venda.
    */
-  fotoSnapshot?: FotoSnapshotItem | null;
+  foto: string | null;
   quantidade: number;
   /** Preço de tabela vigente no momento da venda. */
   precoOriginal: number;
@@ -128,6 +107,13 @@ export interface ItemVenda {
   subtotal: number;
   /** Quantidade já devolvida deste item. */
   quantidadeDevolvida: number;
+  /** Aquisições — snapshots administrativos (custo do lote no momento da venda, lote, receita com o desconto rateado). */
+  tamanhoId?: string | null;
+  aquisicaoId?: string | null;
+  fornecedorId?: string | null;
+  custoUnitario?: number | null;
+  custoClassificacao?: "real" | "estimado" | "desconhecido" | null;
+  receitaLiquida?: number | null;
 }
 
 /** Snapshot da tarifa de adquirente aplicada a um pagamento no débito/crédito — nunca recalculado depois. */

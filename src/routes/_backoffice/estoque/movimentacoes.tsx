@@ -53,7 +53,10 @@ const ROTULO_ORIGEM: Record<OrigemMovimentacaoEstoque, string> = {
   manual: "Manual",
   venda: "Venda",
   cancelamento: "Cancelamento / devolução",
-  cadastro: "Saldo inicial (cadastro)",
+  abertura: "Abertura de estoque",
+  aquisicao: "Aquisição",
+  aquisicao_ajuste: "Ajuste de aquisição",
+  cadastro: "Abertura de estoque (legado)",
 };
 
 const ROTULO_TIPO: Record<TipoMovimentacaoEstoque, string> = {
@@ -79,7 +82,7 @@ interface Catalogo {
  * Fase 8.3 (F-05) — histórico SOMENTE LEITURA do ledger de estoque (`GET /estoque/movimentacoes`, ADMIN). Mostra só o
  * que a API devolve: data, tipo, quantidade, saldo resultante, origem, motivo e a venda de origem. Produto, cor e
  * tamanho chegam como ids e são nomeados pelo resumo de estoque; um id que não está mais no catálogo (produto
- * excluído, por exemplo) aparece como indisponível — nada é inventado. Não há edição nem exclusão de movimentações.
+ * excluído) usa o snapshot gravado na movimentação (Aquisições) ou aparece como indisponível — nada é inventado. Não há edição nem exclusão de movimentações.
  */
 function MovimentacoesEstoquePage() {
   const [filtros, setFiltros] = useState<Filtros>({});
@@ -340,9 +343,17 @@ function LinhaMovimentacao({
   movimentacao: MovimentacaoEstoque;
   catalogo: Catalogo;
 }) {
-  const produto = catalogo.produtos.get(movimentacao.produtoId);
-  const cor = produto?.cores.get(movimentacao.varianteId);
-  const tamanho = cor?.tamanhos.get(movimentacao.tamanhoId);
+  // Aquisições — o catálogo atual tem prioridade; sem ele (produto excluído), vale o SNAPSHOT gravado no ledger.
+  const atual = catalogo.produtos.get(movimentacao.produtoId);
+  const produto =
+    atual ??
+    (movimentacao.nomeProduto
+      ? { nome: movimentacao.nomeProduto, codProduto: movimentacao.codProduto ?? "" }
+      : undefined);
+  const corAtual = atual?.cores.get(movimentacao.varianteId);
+  const cor = corAtual ?? (movimentacao.cor ? { cor: movimentacao.cor } : undefined);
+  const tamanho =
+    corAtual?.tamanhos.get(movimentacao.tamanhoId) ?? movimentacao.tamanho ?? undefined;
   const entrada = movimentacao.tipo === "entrada";
   const origem = movimentacao.origem ? ROTULO_ORIGEM[movimentacao.origem] : null;
 
@@ -353,7 +364,10 @@ function LinhaMovimentacao({
         {produto ? (
           <span className="flex flex-col">
             <span className="font-medium">{produto.nome}</span>
-            <span className="text-xs text-muted-foreground">{produto.codProduto}</span>
+            <span className="text-xs text-muted-foreground">
+              {produto.codProduto}
+              {atual ? null : " · excluído"}
+            </span>
           </span>
         ) : (
           <span className="text-muted-foreground">Produto indisponível</span>
@@ -390,6 +404,18 @@ function LinhaMovimentacao({
               className="text-primary underline-offset-2 hover:underline"
             >
               ver venda
+            </Link>
+          </>
+        ) : null}
+        {movimentacao.aquisicaoId ? (
+          <>
+            {" · "}
+            <Link
+              to="/aquisicoes/$id"
+              params={{ id: movimentacao.aquisicaoId }}
+              className="text-primary underline-offset-2 hover:underline"
+            >
+              ver aquisição
             </Link>
           </>
         ) : null}

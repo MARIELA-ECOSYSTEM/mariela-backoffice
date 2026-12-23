@@ -27,7 +27,8 @@ export function seedHistoricoFornecedores(
       codProduto: produto.codProduto,
       vinculadoEm: produto.criadoEm,
       desvinculadoEm: null,
-      precoCusto: produto.precoCusto,
+      custoUnitario: produto.custo?.unitario ?? null,
+      custoClassificacao: produto.custo?.classificacao ?? "desconhecido",
       precoVenda: precoFinal(produto),
       situacao: "atual",
     });
@@ -62,9 +63,9 @@ export function agregadosDoFornecedor(
   if (!vinculados.length) {
     return { produtosVinculados: 0, valorEmCusto: 0, ultimaEntrada: null };
   }
-  // Valor em custo = custo unitário × quantidade em estoque dos produtos vinculados.
+  // Valor em custo = custo do lote × quantidade em estoque (custo desconhecido não entra), como no backend.
   const valor = vinculados.reduce(
-    (soma, produto) => soma + produto.precoCusto * produto.quantidadeTotal,
+    (soma, produto) => soma + (produto.custo?.unitario ?? 0) * produto.quantidadeTotal,
     0,
   );
   const ultima = vinculados.reduce(

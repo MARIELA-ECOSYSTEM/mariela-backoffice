@@ -8,6 +8,8 @@ export interface EntradaEstoqueRequest {
   quantidade: number;
   /** Fase 2 — uma por operação, reusada em toda nova tentativa (`EntradaEstoqueDto.idempotencyKey`, opcional). */
   idempotencyKey?: string;
+  /** Aquisições — custo da abertura (só na 1ª entrada de produto sem aquisição; padrão estimado). */
+  custoAbertura?: { modo: "estimado" | "real" | "desconhecido"; unitario?: number };
 }
 
 export interface SaidaEstoqueRequest {
@@ -50,7 +52,9 @@ export interface ResumoEstoqueProduto {
 // ─── Fase 8.3 (F-05) — histórico de movimentações (`GET /estoque/movimentacoes`, Backend Fase 8.1) ───────────────
 
 export type TipoMovimentacaoEstoque = "entrada" | "saida";
-export type OrigemMovimentacaoEstoque = "manual" | "venda" | "cancelamento" | "cadastro";
+/** `cadastro` = nome antigo do saldo inicial (lido como abertura). */
+export type OrigemMovimentacaoEstoque =
+  "manual" | "venda" | "cancelamento" | "cadastro" | "abertura" | "aquisicao" | "aquisicao_ajuste";
 
 /** Uma linha do ledger como a API devolve (somente leitura; só campos gravados — nada reconstruído). */
 export interface MovimentacaoEstoque {
@@ -66,8 +70,45 @@ export interface MovimentacaoEstoque {
   /** A API sempre informa (registros anteriores à F04 vêm como `manual`); ausente só em resposta fora do contrato. */
   origem?: OrigemMovimentacaoEstoque | null;
   vendaId: string | null;
+  /**
+   * Aquisições — aquisição de origem e SNAPSHOT do item (gravado na movimentação). Legíveis mesmo depois da exclusão
+   * física do produto. Registros anteriores vêm `null` (a tela cai no catálogo atual).
+   */
+  aquisicaoId?: string | null;
+  codProduto?: string | null;
+  nomeProduto?: string | null;
+  cor?: string | null;
+  tamanho?: string | null;
   /** ISO 8601 (UTC). */
   criadoEm: string;
+}
+
+/** Aquisições — contadores de um tamanho, calculados do histórico de movimentações. */
+export interface ContadoresEstoque {
+  adquirida: number;
+  vendida: number;
+  devolvida: number;
+  vendidaLiquida: number;
+  outrasEntradas: number;
+  outrasSaidas: number;
+  esperado: number;
+}
+
+export type SituacaoEstoque = "em_estoque" | "parcialmente_vendido" | "zerado";
+
+export interface ContadoresProduto {
+  produtoId: string;
+  totais: ContadoresEstoque & { disponivel: number; situacao: SituacaoEstoque };
+  variantes: {
+    varianteId: string;
+    cor: string;
+    tamanhos: (ContadoresEstoque & {
+      tamanhoId: string;
+      tamanho: string;
+      disponivel: number;
+      situacao: SituacaoEstoque;
+    })[];
+  }[];
 }
 
 /** Filtros da consulta (todos opcionais, combinados com E). `de`/`ate`: AAAA-MM-DD, dias de Brasília, inclusivos. */
@@ -76,6 +117,8 @@ export interface FiltrosMovimentacoes {
   varianteId?: string | undefined;
   tamanhoId?: string | undefined;
   tipo?: TipoMovimentacaoEstoque | undefined;
+  origem?: OrigemMovimentacaoEstoque | undefined;
+  aquisicaoId?: string | undefined;
   de?: string | undefined;
   ate?: string | undefined;
   page: number;

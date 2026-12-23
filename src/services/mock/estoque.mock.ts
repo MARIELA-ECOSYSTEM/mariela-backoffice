@@ -2,10 +2,15 @@ import { registerMock } from "./mock-transport";
 import { ApiError } from "@/types/api";
 import type { ApiFieldError } from "@/types/api";
 import { clonar, db, gerarId, recalcularProduto } from "./db";
-import type { Produto } from "@/types/produto";
+import type { CustoAbertura, Produto } from "@/types/produto";
+import { custoEstimadoPorPreco } from "@/utils/formacao-preco";
 import type {
+  ContadoresEstoque,
+  ContadoresProduto,
   EntradaEstoqueRequest,
   MovimentacaoEstoque,
+  OrigemMovimentacaoEstoque,
+  SituacaoEstoque,
   ResumoEstoqueProduto,
   SaidaEstoqueRequest,
 } from "@/types/estoque";
@@ -139,6 +144,7 @@ export function registerEstoqueMocks(): void {
       }
     }
 
+    congelarCustoDeAberturaMock(produto, payload.custoAbertura);
     registrarNoLedger("entrada", produto.id, variante.id, alvo, payload.quantidade, null);
     recalcularProduto(produto);
     lembrarChave(payload.idempotencyKey, assinatura);
@@ -190,6 +196,10 @@ export function registerEstoqueMocks(): void {
     return { data: clonar(produto) };
   });
 
+  registerMock("GET", "/estoque/produtos/:produtoId/contadores", ({ params }) => ({
+    data: contadoresDoProdutoMock(encontrarProduto(params["produtoId"]!)),
+  }));
+
   // Fase 8.3 (F-05) — espelho de `GET /estoque/movimentacoes` (Backend Fase 8.1): filtros com E, mais recentes
   // primeiro, paginação `page`/`limit` (máx. 100) e período `de`/`ate` por data civil (AAAA-MM-DD, inclusivo).
   registerMock("GET", "/estoque/movimentacoes", ({ query }) => {
@@ -226,6 +236,8 @@ export function registerEstoqueMocks(): void {
           (!texto("varianteId") || linha.varianteId === texto("varianteId")) &&
           (!texto("tamanhoId") || linha.tamanhoId === texto("tamanhoId")) &&
           (!tipo || linha.tipo === tipo) &&
+          (!texto("origem") || (linha.origem ?? "manual") === texto("origem")) &&
+          (!texto("aquisicaoId") || linha.aquisicaoId === texto("aquisicaoId")) &&
           (!de || dia >= de) &&
           (!ate || dia <= ate)
         );
@@ -239,17 +251,25 @@ export function registerEstoqueMocks(): void {
   });
 }
 
-/** Fase 8.3 (F-05) — ledger em memória do mock, alimentado pelas entradas e saídas manuais. */
+/** Fase 8.3 (F-05) — ledger em memória do mock, alimentado pelas entradas/saídas manuais e pelas aquisições. */
 const ledger: MovimentacaoEstoque[] = [];
 
-function registrarNoLedger(
+/**
+ * Aquisições — registra uma linha no ledger com o SNAPSHOT do item (código, nome, cor, tamanho), como a porta única do
+ * backend (`registrarMovimentacaoEstoque`). Exportada para o mock de aquisições.
+ */
+export function registrarNoLedger(
   tipo: "entrada" | "saida",
   produtoId: string,
   varianteId: string,
   tamanho: { id: string; quantidade: number },
   quantidade: number,
   motivo: string | null,
+  extra: { origem?: OrigemMovimentacaoEstoque; aquisicaoId?: string | null } = {},
 ): void {
+  const produto = db.produtos.find((p) => p.id === produtoId);
+  const variante = produto?.variantes.find((v) => v.id === varianteId);
+  const tam = variante?.tamanhos.find((t) => t.id === tamanho.id);
   ledger.push({
     id: gerarId("mov"),
     produtoId,
@@ -260,8 +280,98 @@ function registrarNoLedger(
     saldoResultante: tamanho.quantidade,
     motivo: motivo?.trim() || null,
     usuarioId: null,
-    origem: "manual",
+    origem: extra.origem ?? "manual",
     vendaId: null,
+    aquisicaoId: extra.aquisicaoId ?? null,
+    codProduto: produto?.codProduto ?? null,
+    nomeProduto: produto?.nome ?? null,
+    cor: variante?.cor ?? null,
+    tamanho: tam?.tamanho ?? null,
     criadoEm: new Date().toISOString(),
   });
+}
+
+/**
+ * Aquisições — espelho de `congelarCustoDeAbertura` do backend: na 1ª entrada de um produto sem aquisição, define o custo
+ * (estimado = preço ÷ 2,4, real informado, ou desconhecido). Exportada para o mock de variantes/tamanhos.
+ */
+export function congelarCustoDeAberturaMock(
+  produto: Produto,
+  escolha: CustoAbertura | undefined,
+): void {
+  if (produto.aquisicaoId || produto.custo?.definidoEm) return;
+  const agora = new Date().toISOString();
+  const modo = escolha?.modo ?? "estimado";
+  if (modo === "real") {
+    if (escolha?.unitario === undefined || escolha.unitario <= 0)
+      throw ApiError.validation("Informe o custo unitário real da abertura.", [
+        { field: "custoAbertura.unitario", message: "Informe o custo unitário real da abertura." },
+      ]);
+    produto.custo = { unitario: escolha.unitario, classificacao: "real", definidoEm: agora };
+  } else if (modo === "desconhecido") {
+    produto.custo = { unitario: null, classificacao: "desconhecido", definidoEm: agora };
+  } else {
+    produto.custo = {
+      unitario: custoEstimadoPorPreco(produto.precoVenda),
+      classificacao: "estimado",
+      definidoEm: agora,
+    };
+  }
+}
+
+/** Aquisições — contadores derivados do ledger do mock (mesma classificação do backend). */
+function contadoresDoProdutoMock(produto: Produto): ContadoresProduto {
+  const vazio = () => ({
+    adquirida: 0,
+    vendida: 0,
+    devolvida: 0,
+    vendidaLiquida: 0,
+    outrasEntradas: 0,
+    outrasSaidas: 0,
+    esperado: 0,
+  });
+  const somar = (alvo: ContadoresEstoque, linha: MovimentacaoEstoque) => {
+    const origem = linha.origem ?? "manual";
+    const sinal = linha.tipo === "entrada" ? 1 : -1;
+    if (
+      origem === "aquisicao" ||
+      origem === "aquisicao_ajuste" ||
+      origem === "abertura" ||
+      origem === "cadastro"
+    )
+      alvo.adquirida += sinal * linha.quantidade;
+    else if (origem === "venda") alvo.vendida += linha.quantidade;
+    else if (origem === "cancelamento") alvo.devolvida += linha.quantidade;
+    else if (linha.tipo === "entrada") alvo.outrasEntradas += linha.quantidade;
+    else alvo.outrasSaidas += linha.quantidade;
+  };
+  const fechar = <T extends ContadoresEstoque>(c: T, disponivel: number) => {
+    c.vendidaLiquida = c.vendida - c.devolvida;
+    c.esperado = c.adquirida - c.vendidaLiquida + c.outrasEntradas - c.outrasSaidas;
+    const situacao: SituacaoEstoque =
+      disponivel === 0 ? "zerado" : c.vendidaLiquida > 0 ? "parcialmente_vendido" : "em_estoque";
+    return { ...c, disponivel, situacao };
+  };
+  const linhas = ledger.filter((linha) => linha.produtoId === produto.id);
+  const totais = vazio();
+  linhas.forEach((linha) => somar(totais, linha));
+  return {
+    produtoId: produto.id,
+    totais: fechar(totais, produto.quantidadeTotal),
+    variantes: produto.variantes.map((variante) => ({
+      varianteId: variante.id,
+      cor: variante.cor,
+      tamanhos: variante.tamanhos.map((tamanho) => {
+        const c = vazio();
+        linhas
+          .filter((linha) => linha.tamanhoId === tamanho.id)
+          .forEach((linha) => somar(c, linha));
+        return {
+          ...fechar(c, tamanho.quantidade),
+          tamanhoId: tamanho.id,
+          tamanho: tamanho.tamanho,
+        };
+      }),
+    })),
+  };
 }

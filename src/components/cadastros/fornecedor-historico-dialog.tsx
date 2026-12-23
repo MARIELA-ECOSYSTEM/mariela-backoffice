@@ -83,7 +83,10 @@ export function FornecedorHistoricoDialog({
                       {item.desvinculadoEm ? formatarData(item.desvinculadoEm) : "—"}
                     </td>
                     <td className="py-2.5 pr-3 text-right text-foreground/80">
-                      {formatarMoeda(item.precoCusto)}
+                      {item.custoUnitario === null ? "—" : formatarMoeda(item.custoUnitario)}
+                      {item.custoClassificacao === "estimado" ? (
+                        <span className="ml-1 text-xs text-muted-foreground">(estimado)</span>
+                      ) : null}
                     </td>
                     <td className="py-2.5 pr-3 text-right text-foreground/80">
                       {formatarMoeda(item.precoVenda)}

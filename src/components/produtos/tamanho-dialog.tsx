@@ -12,6 +12,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
+import { EscolhaCustoAbertura } from "@/components/produtos/escolha-custo-abertura";
+import {
+  CUSTO_ABERTURA_PADRAO,
+  custoAberturaDoEstado,
+  pedeCustoAbertura,
+} from "@/utils/custo-abertura";
+import type { CustoAbertura, Produto } from "@/types/produto";
 import { useConfiguracoes } from "@/hooks/use-configuracoes";
 import { useAdicionarTamanhos } from "@/hooks/use-variantes";
 import { tamanhoSchema } from "@/schemas/produto.schema";
@@ -33,11 +40,14 @@ interface LinhaTamanho {
  */
 export function TamanhoDialog({
   produtoId,
+  produto,
   variante,
   open,
   onOpenChange,
 }: {
   produtoId: string;
+  /** Aquisições — decide o aviso de produto de aquisição e a escolha do custo da abertura (1ª entrada). */
+  produto?: Pick<Produto, "aquisicaoId" | "custo" | "precoVenda">;
   variante: Variante | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -55,12 +65,16 @@ export function TamanhoDialog({
   const [linhas, setLinhas] = useState<Record<string, LinhaTamanho>>({});
   const [erros, setErros] = useState<Record<string, string>>({});
   const [erroGeral, setErroGeral] = useState<string | null>(null);
+  const [custo, setCusto] = useState(CUSTO_ABERTURA_PADRAO);
+  const deAquisicao = Boolean(produto?.aquisicaoId);
+  const exigeCusto = pedeCustoAbertura(produto);
 
   useEffect(() => {
     if (!open) return;
     setLinhas({});
     setErros({});
     setErroGeral(null);
+    setCusto(CUSTO_ABERTURA_PADRAO);
   }, [open]);
 
   const linha = (tamanho: string): LinhaTamanho =>
@@ -97,8 +111,21 @@ export function TamanhoDialog({
     if (Object.keys(novosErros).length > 0) return;
 
     const tamanhos = validos;
+    const somaInicial = tamanhos.reduce((total, t) => total + t.quantidade, 0);
+    let custoAbertura: CustoAbertura | undefined;
+    if (exigeCusto && somaInicial > 0) {
+      const escolha = custoAberturaDoEstado(custo);
+      if (typeof escolha === "string") {
+        setErroGeral(escolha);
+        return;
+      }
+      custoAbertura = escolha;
+    }
     try {
-      await adicionar.mutateAsync({ varianteId: variante.id, payload: { tamanhos } });
+      await adicionar.mutateAsync({
+        varianteId: variante.id,
+        payload: { tamanhos, ...(custoAbertura ? { custoAbertura } : {}) },
+      });
       toast.success(
         tamanhos.length === 1
           ? "Tamanho adicionado com sucesso."
@@ -179,6 +206,19 @@ export function TamanhoDialog({
               })}
             </ul>
           )}
+          {deAquisicao ? (
+            <p className="text-xs text-muted-foreground">
+              Este produto pertence a uma aquisição: cadastre os tamanhos com quantidade 0 — as
+              peças entram pela aquisição.
+            </p>
+          ) : null}
+          {exigeCusto ? (
+            <EscolhaCustoAbertura
+              precoVenda={produto?.precoVenda ?? 0}
+              estado={custo}
+              onChange={setCusto}
+            />
+          ) : null}
           {erroGeral ? (
             <p role="alert" className="text-sm text-destructive">
               {erroGeral}

@@ -15,6 +15,7 @@
  */
 import { afterAll, beforeAll } from "bun:test";
 import { db, type MockDatabase } from "@/services/mock/db";
+import { capturarAquisicoesMock, restaurarAquisicoesMock } from "@/services/mock/aquisicoes.mock";
 import type { Produto } from "@/types/produto";
 
 /** Copia profunda do estado atual do banco da Mock API. */
@@ -33,11 +34,15 @@ export function restaurarMockDb(captura: MockDatabase): void {
  */
 export function isolarMockDb(): void {
   let captura: MockDatabase | null = null;
+  // Aquisições — o estado das aquisições do mock vive no módulo (fora do `db`): capturado e restaurado junto.
+  let capturaAquisicoes: ReturnType<typeof capturarAquisicoesMock> | null = null;
   beforeAll(() => {
     captura = capturarMockDb();
+    capturaAquisicoes = capturarAquisicoesMock();
   });
   afterAll(() => {
     if (captura) restaurarMockDb(captura);
+    if (capturaAquisicoes) restaurarAquisicoesMock(capturaAquisicoes);
   });
 }
 

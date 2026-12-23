@@ -1,26 +1,160 @@
 /**
- * Contratos de relatórios preparados para a futura API NestJS.
- * `demonstracao: true` sinaliza que os números vêm de dados de demonstração.
+ * Aquisições (spec v3, seção 15) — Relatórios por aba (`/relatorios/{aba}?de=&ate=`). Nunca confundir: receita
+ * realizada × potencial; custo real × estimado; resultado bruto só com custo real; lucro líquido não existe.
  */
+export interface PeriodoRelatorio {
+  de: string;
+  ate: string;
+}
+
+export interface ValoresEstoque {
+  pecas: number;
+  pecasCustoReal: number;
+  valorCustoReal: number;
+  pecasCustoEstimado: number;
+  valorCustoEstimado: number;
+  pecasSemCusto: number;
+  valorVendaPotencial: number;
+}
+
+export interface ResultadoBruto {
+  custoReal: { pecas: number; receita: number; custo: number; resultadoBruto: number };
+  custoEstimado: { pecas: number; receita: number; custoEstimado: number };
+  semCusto: { pecas: number; receita: number };
+}
+
+export interface ResumoVendasRelatorio {
+  quantidade: number;
+  pecasVendidas: number;
+  receitaBruta: number;
+  receitaLiquida: number;
+  ticketMedio: number;
+  descontos: number;
+  canceladas: number;
+}
+
+export interface ResumoAquisicoesRelatorio {
+  quantidade: number;
+  pecasAdquiridas: number;
+  mercadorias: number;
+  operacional: number;
+  desembolso: number;
+}
+
+export interface RelatorioVisaoGeral {
+  periodo: PeriodoRelatorio;
+  vendas: ResumoVendasRelatorio;
+  aquisicoes: ResumoAquisicoesRelatorio;
+  estoque: ValoresEstoque;
+  resultado: ResultadoBruto;
+}
+
+export interface LinhaAquisicaoRelatorio {
+  id: string;
+  codAquisicao: string;
+  data: string;
+  local: string;
+  cidade: string;
+  uf: string;
+  mercadorias: number;
+  operacional: number;
+  desembolso: number;
+  adquiridas: number;
+  emEstoque: number;
+  vendidas: number;
+  devolvidas: number;
+  outrasSaidas: number;
+  percentualVendido: number;
+  receitaRealizada: number;
+  receitaPotencialAquisicao: number;
+  receitaPotencialRestante: number;
+  resultadoBruto: number;
+}
+
+export interface LinhaLocalRelatorio {
+  local: string;
+  cidade: string;
+  uf: string;
+  aquisicoes: number;
+  adquiridas: number;
+  mercadorias: number;
+  operacional: number;
+  desembolso: number;
+  vendidas: number;
+  receitaRealizada: number;
+}
+
+export interface RelatorioAquisicoes {
+  periodo: PeriodoRelatorio;
+  aquisicoes: LinhaAquisicaoRelatorio[];
+  porLocal: LinhaLocalRelatorio[];
+  totais: ResumoAquisicoesRelatorio & {
+    vendidas: number;
+    receitaRealizada: number;
+    receitaPotencialRestante: number;
+  };
+}
+
+export interface ComposicaoEstoque {
+  rotulo: string;
+  pecas: number;
+  valorCustoReal: number;
+  valorCustoEstimado: number;
+}
+
+export interface MovimentacaoMensal {
+  mes: string;
+  rotulo: string;
+  entradas: { aquisicao: number; abertura: number; devolucao: number; outras: number };
+  saidas: { venda: number; ajusteAquisicao: number; outras: number };
+}
+
+export interface RelatorioEstoque {
+  estoque: ValoresEstoque;
+  porCategoria: ComposicaoEstoque[];
+  porTamanho: ComposicaoEstoque[];
+  porCor: ComposicaoEstoque[];
+  movimentacoesPorMes: MovimentacaoMensal[];
+}
+
+export interface LinhaDesempenho {
+  chave: string;
+  rotulo: string;
+  pecas: number;
+  receita: number;
+}
+
+export interface RelatorioVendas {
+  periodo: PeriodoRelatorio;
+  resumo: ResumoVendasRelatorio;
+  evolucao: { data: string; vendas: number; receitaBruta: number }[];
+  porCategoria: LinhaDesempenho[];
+  porProduto: LinhaDesempenho[];
+  vendedores: { vendedorId: string; nome: string; vendas: number; receitaBruta: number }[];
+  resultado: ResultadoBruto;
+}
+
+export interface LinhaGiroProduto {
+  produtoId: string;
+  codProduto: string;
+  nome: string;
+  categoria: string;
+  vendidas: number;
+  saldo: number;
+  giro: number;
+}
+
+export interface RelatorioProdutos {
+  periodo: PeriodoRelatorio;
+  maiorGiro: LinhaGiroProduto[];
+  menorGiro: LinhaGiroProduto[];
+  porCategoria: { categoria: string; vendidas: number; receita: number; saldo: number }[];
+}
+
+/** Série simples (rótulo → valor) para os gráficos de barra. */
 export interface RelatorioSerie {
   label: string;
   valor: number;
-}
-
-export interface ResumoRelatorios {
-  demonstracao: boolean;
-  geradoEm: string;
-  totalProdutos: number;
-  totalVariantes: number;
-  pecasEmEstoque: number;
-  produtosSemEstoque: number;
-  valorCustoEstoque: number;
-  valorVendaEstoque: number;
-  margemMediaPercentual: number;
-  produtosPorCategoria: RelatorioSerie[];
-  pecasPorCategoria: RelatorioSerie[];
-  topEstoque: RelatorioSerie[];
-  cadastrosPorMes: RelatorioSerie[];
 }
 
 /**

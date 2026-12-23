@@ -36,6 +36,8 @@ function useInvalidarProdutos() {
     void queryClient.invalidateQueries({ queryKey: produtosKeys.todos });
     void queryClient.invalidateQueries({ queryKey: ["estoque"] });
     void queryClient.invalidateQueries({ queryKey: dashboardKeys.todos });
+    void queryClient.invalidateQueries({ queryKey: ["relatorios"] });
+    void queryClient.invalidateQueries({ queryKey: ["aquisicoes"] });
     if (id) void queryClient.invalidateQueries({ queryKey: produtosKeys.detalhe(id) });
   };
 }
@@ -68,6 +70,25 @@ export function useExcluirProduto() {
   return useMutation({
     mutationFn: (id: string) => produtosApi.excluir(id),
     onSuccess: () => invalidar(),
+  });
+}
+
+/** Aquisições — exclusão física em lote (até 25 ids por chamada; quem chama divide em blocos). */
+export function useExcluirProdutosEmLote() {
+  const invalidar = useInvalidarProdutos();
+  return useMutation({
+    mutationFn: (ids: string[]) => produtosApi.excluirEmLote(ids),
+    onSettled: () => invalidar(),
+  });
+}
+
+/** Aquisições — aplicar um preço de venda explicitamente (ex.: o sugerido da aquisição). */
+export function useDefinirPrecoVenda() {
+  const invalidar = useInvalidarProdutos();
+  return useMutation({
+    mutationFn: ({ id, precoVenda }: { id: string; precoVenda: number }) =>
+      produtosApi.definirPrecoVenda(id, precoVenda),
+    onSuccess: (_produto, vars) => invalidar(vars.id),
   });
 }
 

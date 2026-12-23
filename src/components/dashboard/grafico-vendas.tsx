@@ -29,7 +29,7 @@ function ConteudoTooltip({
       <p className="mt-1 tabular-nums text-muted-foreground">
         {ponto.vendas} {ponto.vendas === 1 ? "venda" : "vendas"}
       </p>
-      <p className="tabular-nums text-primary">{formatarMoeda(ponto.faturamento)}</p>
+      <p className="tabular-nums text-primary">{formatarMoeda(ponto.receitaBruta)}</p>
     </div>
   );
 }
@@ -49,7 +49,7 @@ export function GraficoVendas({
       <CardHeader className="border-b border-border/70 pb-4">
         <CardTitle className="font-display text-xl">Evolução de vendas</CardTitle>
         <p className="mt-1 text-xs text-muted-foreground">
-          Todos os dias de {mesLabel} — barras indicam faturamento e a linha, a quantidade de
+          Todos os dias de {mesLabel} — barras indicam a receita bruta e a linha, a quantidade de
           vendas.
         </p>
       </CardHeader>
@@ -90,7 +90,7 @@ export function GraficoVendas({
                 <Tooltip content={<ConteudoTooltip />} />
                 <Bar
                   yAxisId="faturamento"
-                  dataKey="faturamento"
+                  dataKey="receitaBruta"
                   name="Faturamento"
                   radius={[4, 4, 0, 0]}
                   fill="var(--primary-soft)"
