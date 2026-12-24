@@ -18,6 +18,9 @@
  *   - F-10  cabeçalho do detalhe com todas as formas e valores individuais (inclui FIADO e recebimento posterior).
  *   - F-12  card da venda derivado de `pagamentos`/`parcelas` (as respostas não trazem `totalParcelas`).
  *   - F-11  caixa sem a linha/métrica "Recebimentos" (constante 0 no backend).
+ *   - Item 1 senha do vendedor: na criação, senha e confirmação visíveis e validadas (obrigatória, mínimo, conferência);
+ *           na edição, nenhum campo ou mensagem de senha e o PUT sem `senha`/`confirmacaoSenha`; a redefinição segue
+ *           pelo `SenhaDialog` (`PATCH /vendedores/:id/senha`).
  *
  * Isolamento — NENHUMA chamada real: o Vite sobe com `VITE_USE_MOCK_API=false` e `VITE_API_URL` num caminho FICTÍCIO
  * da mesma origem, atendido por um backend FALSO em memória (dados fictícios). Toda requisição para fora de
@@ -634,6 +637,24 @@ function criarBackend() {
       return json(route, 200, { data: vendedores });
     if (metodo === "PUT" && caminho.startsWith("/vendedores/"))
       return atualizarCadastro(route, vendedores, id, corpo);
+    // Item 1 (senha do vendedor) — criação com senha inicial e redefinição separada, como o backend: a senha nunca
+    // volta na resposta.
+    if (metodo === "POST" && caminho === "/vendedores") {
+      const { senha: _senha, ...dados } = corpo;
+      const novo = {
+        ...vendedor(),
+        ...dados,
+        id: `vendedor-criado-${vendedores.length}`,
+        codigo: `VEN-${9100 + vendedores.length}`,
+      };
+      vendedores.push(novo);
+      return json(route, 201, { data: novo });
+    }
+    if (metodo === "PATCH" && /^\/vendedores\/[^/]+\/senha$/.test(caminho)) {
+      return vendedores.some((v) => v.id === id)
+        ? json(route, 200, { data: { id } }) // mesmo contrato do backend (`vendedores.controller.ts`)
+        : json(route, 404, { statusCode: 404, code: "NOT_FOUND", message: "Não encontrado." });
+    }
     if (metodo === "GET" && caminho === "/campanhas") return json(route, 200, { data: campanhas });
     if (metodo === "PUT" && caminho.startsWith("/campanhas/"))
       return atualizarCadastro(route, campanhas, id, corpo);
@@ -1540,6 +1561,165 @@ describe("F-11 — caixa sem a linha/métrica “Recebimentos” (constante 0 no
       await s.pagina.getByRole("button", { name: "Fechar caixa" }).click();
       await s.dialogo().getByText("Devoluções").first().waitFor();
       assert.doesNotMatch(await s.dialogo().innerText(), /Recebimentos/);
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+// ─── Item 1: senha fora da edição de vendedor ──────────────────────────────────────────────────────────────────────
+
+describe("Item 1 — senha do vendedor: só na criação; edição sem senha; redefinição separada", () => {
+  const VENDEDORA = "Vendedora Fictícia";
+  const escritasDe = (s, metodo, caminho) =>
+    s.backend.escritas.filter((e) => e.metodo === metodo && caminho.test(e.caminho));
+
+  async function abrirMenu(s, acao) {
+    await s.pagina.getByRole("button", { name: `Ações de ${VENDEDORA}` }).click();
+    await s.pagina.getByRole("menuitem", { name: acao }).click();
+  }
+
+  async function abrirNovo(s) {
+    await s.pagina.getByRole("button", { name: "Novo vendedor", exact: true }).first().click();
+    await s.dialogo().getByText("Novo vendedor(a)").waitFor();
+  }
+
+  test("criação: senha e confirmação visíveis; senha obrigatória, mínima e confirmada; o POST leva só a senha", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/vendedores", VENDEDORA);
+      // Edição antes, para provar que o modo do diálogo (e as regras) volta à criação ao abrir "Novo vendedor".
+      await abrirMenu(s, "Editar");
+      await s.dialogo().getByText("Editar vendedor(a)").waitFor();
+      await s.dialogo().getByRole("button", { name: "Cancelar" }).click();
+      await s.dialogo().waitFor({ state: "detached" });
+
+      await abrirNovo(s);
+      assert.equal(await s.dialogo().locator("#senha").isVisible(), true);
+      assert.equal(await s.dialogo().locator("#confirmacaoSenha").isVisible(), true);
+      await s.dialogo().getByText("Acesso ao PDV").waitFor();
+      await s
+        .dialogo()
+        .getByText("Defina a senha inicial de acesso — ao menos 8 caracteres.")
+        .waitFor();
+      assert.equal(await s.dialogo().getByText("Nova senha (opcional)").count(), 0);
+
+      await s.dialogo().locator("#nome").fill("Vendedora Nova Fictícia");
+      await s.dialogo().locator("#telefone").fill("83988887777");
+
+      // Obrigatória: sem senha, nada é enviado.
+      await s.dialogo().getByRole("button", { name: "Salvar" }).click();
+      await s.dialogo().getByText("Senha é obrigatória para novos vendedores.").waitFor();
+      // Mínimo de 8 caracteres (mesmo do backend).
+      await s.dialogo().locator("#senha").fill("1234567");
+      await s.dialogo().locator("#confirmacaoSenha").fill("1234567");
+      await s.dialogo().getByRole("button", { name: "Salvar" }).click();
+      await s.dialogo().getByText("A senha deve ter ao menos 8 caracteres.").waitFor();
+      // Confirmação diferente.
+      await s.dialogo().locator("#senha").fill("senha-ficticia-1");
+      await s.dialogo().locator("#confirmacaoSenha").fill("senha-ficticia-2");
+      await s.dialogo().getByRole("button", { name: "Salvar" }).click();
+      await s.dialogo().getByText("As senhas não conferem.").waitFor();
+      assert.deepEqual(
+        escritasDe(s, "POST", /^\/vendedores$/),
+        [],
+        "nada enviado com senha inválida",
+      );
+
+      // Válida: um POST, com a senha e sem a confirmação.
+      await s.dialogo().locator("#confirmacaoSenha").fill("senha-ficticia-1");
+      await s.dialogo().getByRole("button", { name: "Salvar" }).click();
+      await s.pagina.getByText("Vendedor(a) cadastrado(a).").waitFor();
+      const [post, ...outros] = escritasDe(s, "POST", /^\/vendedores$/);
+      assert.equal(outros.length, 0);
+      assert.equal(post.corpo.nome, "Vendedora Nova Fictícia");
+      assert.equal(post.corpo.telefone, "83988887777");
+      assert.equal(post.corpo.senha, "senha-ficticia-1");
+      assert.equal("confirmacaoSenha" in post.corpo, false);
+      await s.pagina.getByText("Vendedora Nova Fictícia").first().waitFor();
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("edição: sem campos nem mensagens de senha; os demais dados são salvos; o PUT não tem senha nem confirmação", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/vendedores", VENDEDORA);
+      // Criação antes (com senha digitada), para provar que nada dela passa para a edição.
+      await abrirNovo(s);
+      await s.dialogo().locator("#senha").fill("senha-que-nao-vai");
+      await s.dialogo().getByRole("button", { name: "Cancelar" }).click();
+      await s.dialogo().waitFor({ state: "detached" });
+
+      await abrirMenu(s, "Editar");
+      await s.dialogo().getByText("Editar vendedor(a)").waitFor();
+      assert.equal(await s.dialogo().locator("#senha").count(), 0);
+      assert.equal(await s.dialogo().locator("#confirmacaoSenha").count(), 0);
+      assert.equal(await s.dialogo().locator('input[type="password"]').count(), 0);
+      const texto = await s.dialogo().innerText();
+      assert.doesNotMatch(texto, /senha/i, "nenhuma menção a senha no formulário de edição");
+      assert.doesNotMatch(texto, /Acesso ao PDV|Deixe em branco/);
+
+      await s.dialogo().locator("#nome").fill("Vendedora Fictícia Editada");
+      await s.dialogo().locator("#telefone").fill("83977776666");
+      await s.dialogo().locator("#observacao").fill("Observação editada (fictícia)");
+      await s.dialogo().getByRole("button", { name: "Salvar" }).click();
+      await s.pagina.getByText("Vendedor(a) atualizado(a).").waitFor();
+      await s.dialogo().waitFor({ state: "detached" });
+
+      const puts = escritasDe(s, "PUT", /^\/vendedores\/[^/]+$/);
+      assert.equal(puts.length, 1);
+      assert.equal(puts[0].caminho, "/vendedores/vendedor-ficticio-1");
+      assert.deepEqual(Object.keys(puts[0].corpo).sort(), [
+        "ativo",
+        "dataNascimento",
+        "foto",
+        "nome",
+        "observacao",
+        "telefone",
+      ]);
+      assert.equal(puts[0].corpo.nome, "Vendedora Fictícia Editada");
+      assert.equal(puts[0].corpo.telefone, "83977776666");
+      assert.equal(puts[0].corpo.observacao, "Observação editada (fictícia)");
+      assert.equal(s.backend.escritas.filter((e) => e.caminho.endsWith("/senha")).length, 0);
+      assert.equal(s.backend.vendedores[0].nome, "Vendedora Fictícia Editada");
+      await s.pagina.getByText("Vendedora Fictícia Editada").first().waitFor();
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("redefinição: fluxo próprio (SenhaDialog) valida e envia só PATCH /vendedores/:id/senha com a nova senha", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/vendedores", VENDEDORA);
+      await abrirMenu(s, "Redefinir senha");
+      await s.dialogo().getByText("Redefinir senha").first().waitFor();
+      assert.equal(await s.dialogo().locator("#nova-senha").isVisible(), true);
+      assert.equal(await s.dialogo().locator("#nova-senha-confirmacao").isVisible(), true);
+
+      await s.dialogo().locator("#nova-senha").fill("1234567");
+      await s.dialogo().locator("#nova-senha-confirmacao").fill("1234567");
+      await s.dialogo().getByRole("button", { name: "Salvar senha" }).click();
+      await s.dialogo().getByText("A senha deve ter ao menos 8 caracteres.").waitFor();
+      await s.dialogo().locator("#nova-senha").fill("nova-senha-ficticia");
+      await s.dialogo().locator("#nova-senha-confirmacao").fill("outra-senha-ficticia");
+      await s.dialogo().getByRole("button", { name: "Salvar senha" }).click();
+      await s.dialogo().getByText("As senhas não conferem.").waitFor();
+      assert.equal(s.backend.escritas.length, 0, "nada enviado com senha inválida");
+
+      await s.dialogo().locator("#nova-senha-confirmacao").fill("nova-senha-ficticia");
+      await s.dialogo().getByRole("button", { name: "Salvar senha" }).click();
+      await s.pagina.getByText("Senha redefinida.").waitFor();
+      await s.dialogo().waitFor({ state: "detached" });
+      assert.deepEqual(s.backend.escritas, [
+        {
+          metodo: "PATCH",
+          caminho: "/vendedores/vendedor-ficticio-1/senha",
+          corpo: { senha: "nova-senha-ficticia" },
+        },
+      ]);
     } finally {
       await s.encerrar();
     }

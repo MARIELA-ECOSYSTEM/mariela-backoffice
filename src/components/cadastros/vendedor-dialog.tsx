@@ -29,49 +29,54 @@ import { formatarTelefone, telefoneValido } from "@/utils/cliente";
  * ao campo do formulário. `confirmacaoSenha` fica de fora de propósito: não
  * existe no payload enviado à API, é validação só do cliente (zod).
  */
-const CAMPOS_MAPEAVEIS = [
-  "nome",
-  "foto",
-  "telefone",
-  "dataNascimento",
-  "observacao",
-  "senha",
-] as const;
+const CAMPOS_CADASTRAIS = ["nome", "foto", "telefone", "dataNascimento", "observacao"] as const;
+const CAMPOS_MAPEAVEIS_CRIACAO = [...CAMPOS_CADASTRAIS, "senha"] as const;
 
-const vendedorSchema = z
-  .object({
-    nome: z.string().trim().min(1, "Nome é obrigatório.").max(120),
-    foto: z.string().trim().max(400),
-    telefone: z
-      .string()
-      .trim()
-      .min(1, "Telefone é obrigatório.")
-      .max(20)
-      .refine(telefoneValido, "Informe DDD + número, ex.: (83) 99999-9999."),
-    dataNascimento: z.string().trim(),
-    observacao: z.string().trim().max(400),
-    senha: z.string(),
-    confirmacaoSenha: z.string(),
-    ativo: z.boolean(),
-  })
-  .superRefine((valores, ctx) => {
-    if (valores.senha && valores.senha.length < SENHA_VENDEDOR_MINIMA) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["senha"],
-        message: `A senha deve ter ao menos ${SENHA_VENDEDOR_MINIMA} caracteres.`,
-      });
-    }
-    if (valores.senha !== valores.confirmacaoSenha) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["confirmacaoSenha"],
-        message: "As senhas não conferem.",
-      });
-    }
-  });
+/**
+ * Schema base. `senha`/`confirmacaoSenha` existem no formulário só para a CRIAÇÃO (senha inicial): na edição os
+ * campos não são exibidos, não têm regra e nunca são enviados — a troca de senha é o fluxo próprio de redefinição
+ * (`SenhaDialog` → `PATCH /vendedores/:id/senha`).
+ */
+const vendedorEdicaoSchema = z.object({
+  nome: z.string().trim().min(1, "Nome é obrigatório.").max(120),
+  foto: z.string().trim().max(400),
+  telefone: z
+    .string()
+    .trim()
+    .min(1, "Telefone é obrigatório.")
+    .max(20)
+    .refine(telefoneValido, "Informe DDD + número, ex.: (83) 99999-9999."),
+  dataNascimento: z.string().trim(),
+  observacao: z.string().trim().max(400),
+  senha: z.string(),
+  confirmacaoSenha: z.string(),
+  ativo: z.boolean(),
+});
 
-export type VendedorFormValues = z.infer<typeof vendedorSchema>;
+/** Criação: as mesmas regras de senha de antes (mínimo e confirmação); a obrigatoriedade é conferida no envio. */
+const vendedorCriacaoSchema = vendedorEdicaoSchema.superRefine((valores, ctx) => {
+  if (valores.senha && valores.senha.length < SENHA_VENDEDOR_MINIMA) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["senha"],
+      message: `A senha deve ter ao menos ${SENHA_VENDEDOR_MINIMA} caracteres.`,
+    });
+  }
+  if (valores.senha !== valores.confirmacaoSenha) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["confirmacaoSenha"],
+      message: "As senhas não conferem.",
+    });
+  }
+});
+
+const resolverCriacao = zodResolver(vendedorCriacaoSchema);
+const resolverEdicao = zodResolver(vendedorEdicaoSchema);
+
+export type VendedorFormValues = z.infer<typeof vendedorCriacaoSchema>;
+/** Dados cadastrais (sem senha) — o que a edição entrega. */
+export type VendedorDadosValues = Omit<VendedorFormValues, "senha" | "confirmacaoSenha">;
 
 export function VendedorDialog({
   open,
@@ -89,10 +94,14 @@ export function VendedorDialog({
   codigo?: string | undefined;
   valoresIniciais: VendedorFormValues;
   salvando: boolean;
-  onSubmit: (valores: VendedorFormValues) => Promise<void>;
+  /**
+   * `senhaInicial` só na criação; na edição é sempre `null` (os dados cadastrais vão sem senha nem confirmação).
+   */
+  onSubmit: (dados: VendedorDadosValues, senhaInicial: string | null) => Promise<void>;
 }) {
   const form = useForm<VendedorFormValues>({
-    resolver: zodResolver(vendedorSchema),
+    // O `react-hook-form` relê as opções a cada render: o resolver acompanha o modo do diálogo.
+    resolver: edicao ? resolverEdicao : resolverCriacao,
     defaultValues: valoresIniciais,
   });
   const errors = form.formState.errors;
@@ -112,10 +121,11 @@ export function VendedorDialog({
     }
     if (enviandoRef.current) return;
     enviandoRef.current = true;
+    const { senha, confirmacaoSenha: _confirmacao, ...dados } = valores;
     try {
-      await onSubmit(valores);
+      await onSubmit(dados, edicao ? null : senha);
     } catch (error) {
-      aplicarErrosDeCampo(error, form, CAMPOS_MAPEAVEIS);
+      aplicarErrosDeCampo(error, form, edicao ? CAMPOS_CADASTRAIS : CAMPOS_MAPEAVEIS_CRIACAO);
     } finally {
       enviandoRef.current = false;
     }
@@ -130,8 +140,9 @@ export function VendedorDialog({
             {codigo ? <CodigoBadge codigo={codigo} /> : null}
           </DialogTitle>
           <DialogDescription>
-            Usuário do MARIELA PDV. A senha é enviada à API, que gera o hash — o backoffice nunca
-            exibe senhas.
+            {edicao
+              ? "Dados cadastrais do usuário do MARIELA PDV."
+              : "Usuário do MARIELA PDV. A senha é enviada à API, que gera o hash — o backoffice nunca exibe senhas."}
           </DialogDescription>
         </DialogHeader>
         <CorpoFormulario id="vendedor-form" onSubmit={form.handleSubmit(submeter)}>
@@ -171,42 +182,36 @@ export function VendedorDialog({
             </Field>
           </SecaoFormulario>
 
-          <SecaoFormulario
-            titulo="Acesso ao PDV"
-            descricao={
-              edicao
-                ? "Deixe em branco para manter a senha atual."
-                : `Defina a senha inicial de acesso — ao menos ${SENHA_VENDEDOR_MINIMA} caracteres.`
-            }
-          >
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field
-                id="senha"
-                label={edicao ? "Nova senha (opcional)" : "Senha"}
-                obrigatorio={!edicao}
-                erro={errors.senha?.message}
-              >
-                <Input
-                  id="senha"
-                  type="password"
-                  autoComplete="new-password"
-                  {...form.register("senha")}
-                />
-              </Field>
-              <Field
-                id="confirmacaoSenha"
-                label="Confirmar senha"
-                erro={errors.confirmacaoSenha?.message}
-              >
-                <Input
+          {/* Senha só na criação. Na edição, trocar a senha é o fluxo "Redefinir senha" (SenhaDialog). */}
+          {edicao ? null : (
+            <SecaoFormulario
+              titulo="Acesso ao PDV"
+              descricao={`Defina a senha inicial de acesso — ao menos ${SENHA_VENDEDOR_MINIMA} caracteres.`}
+            >
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field id="senha" label="Senha" obrigatorio erro={errors.senha?.message}>
+                  <Input
+                    id="senha"
+                    type="password"
+                    autoComplete="new-password"
+                    {...form.register("senha")}
+                  />
+                </Field>
+                <Field
                   id="confirmacaoSenha"
-                  type="password"
-                  autoComplete="new-password"
-                  {...form.register("confirmacaoSenha")}
-                />
-              </Field>
-            </div>
-          </SecaoFormulario>
+                  label="Confirmar senha"
+                  erro={errors.confirmacaoSenha?.message}
+                >
+                  <Input
+                    id="confirmacaoSenha"
+                    type="password"
+                    autoComplete="new-password"
+                    {...form.register("confirmacaoSenha")}
+                  />
+                </Field>
+              </div>
+            </SecaoFormulario>
+          )}
 
           <SecaoFormulario titulo="Situação">
             <AlternadorCampo

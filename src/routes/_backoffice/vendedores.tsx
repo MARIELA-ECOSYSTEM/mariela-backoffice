@@ -35,7 +35,11 @@ import {
   PessoaGrid,
 } from "@/components/common/pessoa-card";
 import { ConfirmDialog } from "@/components/common/confirm-dialog";
-import { VendedorDialog, type VendedorFormValues } from "@/components/cadastros/vendedor-dialog";
+import {
+  VendedorDialog,
+  type VendedorDadosValues,
+  type VendedorFormValues,
+} from "@/components/cadastros/vendedor-dialog";
 import { VENDEDOR_VALORES_PADRAO } from "@/components/cadastros/valores-padrao";
 import { SenhaDialog, type SenhaFormValues } from "@/components/cadastros/senha-dialog";
 import { CodigoBadge } from "@/components/common/codigo-badge";
@@ -216,7 +220,7 @@ function VendedoresPage() {
     setDialogAberto(true);
   }
 
-  async function salvar(valores: VendedorFormValues) {
+  async function salvar(valores: VendedorDadosValues, senhaInicial: string | null) {
     const payload: VendedorPayload = {
       nome: valores.nome,
       foto: valores.foto || null,
@@ -224,7 +228,8 @@ function VendedoresPage() {
       dataNascimento: valores.dataNascimento || null,
       observacao: valores.observacao,
       ativo: valores.ativo,
-      ...(valores.senha ? { senha: valores.senha } : {}),
+      // Senha só na CRIAÇÃO (senha inicial). A edição nunca envia senha: trocar a senha é "Redefinir senha".
+      ...(!emEdicao && senhaInicial ? { senha: senhaInicial } : {}),
     };
     try {
       if (emEdicao) await atualizar.mutateAsync({ id: emEdicao.id, payload });
