@@ -18,6 +18,13 @@ import type {
   ResultadoExclusaoEmLote,
 } from "@/types/produto";
 import { aptoParaExclusaoEm, DIAS_ZERADO_PARA_EXCLUSAO } from "@/utils/produto";
+import {
+  INSTAGRAM_STATUS,
+  INSTAGRAM_STATUS_PADRAO,
+  instagramUrlParaPayload,
+  linkInstagramSeguro,
+  MENSAGEM_LINK_INVALIDO,
+} from "@/utils/instagram";
 
 const LIMITE_EXCLUSAO_EM_LOTE = 25;
 
@@ -90,6 +97,21 @@ function validarPayload(payload: Partial<ProdutoPayload>): void {
     errors.push({ field: "precoVenda", message: "Preço de venda deve ser maior que zero." });
   else if (!temAteDuasCasasDecimais(payload.precoVenda))
     errors.push({ field: "precoVenda", message: "Informe um valor com até 2 casas decimais." });
+  // Item 2 do backlog — espelho do `CriarProdutoDto`: link vazio/null = sem link; preenchido, só http(s) válido;
+  // status só PUBLICADO/NAO_PUBLICADO (ausente = padrão na criação / mantém na edição).
+  const link = payload.instagramUrl;
+  if (link !== undefined && link !== null && typeof link !== "string")
+    errors.push({ field: "instagramUrl", message: "O link do Instagram deve ser um texto." });
+  else if (typeof link === "string" && link.trim() && !linkInstagramSeguro(link))
+    errors.push({ field: "instagramUrl", message: MENSAGEM_LINK_INVALIDO });
+  if (
+    payload.instagramStatus !== undefined &&
+    !(INSTAGRAM_STATUS as readonly unknown[]).includes(payload.instagramStatus)
+  )
+    errors.push({
+      field: "instagramStatus",
+      message: "Status de publicação inválido. Use PUBLICADO ou NAO_PUBLICADO.",
+    });
 
   if (errors.length) throw ApiError.validation("Dados inválidos.", errors);
 }
@@ -111,6 +133,8 @@ function assinaturaDaCriacao(payload: Partial<ProdutoPayload>): string {
     payload.fornecedorId?.trim() || null,
     payload.precoVenda ?? null,
     payload.ehNovidade ?? false,
+    instagramUrlParaPayload(payload.instagramUrl),
+    payload.instagramStatus ?? INSTAGRAM_STATUS_PADRAO,
   ]);
 }
 
@@ -222,6 +246,8 @@ export function registerProdutosMocks(): void {
       reconstruidoEm: null,
       precoVenda: payload.precoVenda,
       ehNovidade: payload.ehNovidade ?? false,
+      instagramUrl: instagramUrlParaPayload(payload.instagramUrl),
+      instagramStatus: payload.instagramStatus ?? INSTAGRAM_STATUS_PADRAO,
       ehPromocao: false,
       precoPromocional: null,
       quantidadeTotal: 0,
@@ -271,6 +297,10 @@ export function registerProdutosMocks(): void {
     produto.fornecedorId = payload.fornecedorId ?? null;
     produto.precoVenda = payload.precoVenda;
     produto.ehNovidade = payload.ehNovidade ?? false;
+    // Item 2 do backlog — ausente = mantém o gravado; null/"" remove o link.
+    if (payload.instagramUrl !== undefined)
+      produto.instagramUrl = instagramUrlParaPayload(payload.instagramUrl);
+    if (payload.instagramStatus !== undefined) produto.instagramStatus = payload.instagramStatus;
     recalcularProduto(produto);
     return { data: clonar(produto) };
   });

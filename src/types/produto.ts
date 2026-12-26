@@ -1,4 +1,5 @@
 import type { SelecaoFacetas } from "@/lib/filtros/facetas";
+import type { InstagramStatus } from "@/utils/instagram";
 import type { MidiaProduto } from "./media";
 import type { Variante } from "./variante";
 
@@ -23,6 +24,13 @@ export interface Produto {
   /** Preenchido quando o cadastro foi recriado por uma devolução depois da exclusão física. */
   reconstruidoEm?: string | null;
   ehNovidade: boolean;
+  /**
+   * Item 2 do backlog — link opcional da publicação no Instagram e status manual. Opcionais no tipo porque produtos
+   * anteriores ao item (ou respostas antigas em cache) podem não trazê-los: ausência = sem link e "Não publicado"
+   * (`statusInstagramDoProduto`).
+   */
+  instagramUrl?: string | null;
+  instagramStatus?: InstagramStatus;
   ehPromocao: boolean;
   precoPromocional?: number | null;
   quantidadeTotal: number;
@@ -48,6 +56,9 @@ export interface ProdutoPayload {
   fornecedorId?: string | null | undefined;
   precoVenda: number;
   ehNovidade: boolean;
+  /** Item 2 do backlog — `null` remove o link; o formulário sempre envia os dois campos. */
+  instagramUrl?: string | null | undefined;
+  instagramStatus?: InstagramStatus | undefined;
 }
 
 export type ClassificacaoCusto = "real" | "estimado" | "desconhecido";

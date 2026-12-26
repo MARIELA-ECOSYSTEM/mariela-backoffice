@@ -31,6 +31,7 @@ import { mensagemDeErro } from "@/services/api/client";
 import { formatarMoeda } from "@/utils/format";
 import { precoFinal, rotuloCustoDoLote, situacaoExclusao } from "@/utils/produto";
 import { fotoDaVariante } from "@/utils/galeria";
+import { ROTULO_INSTAGRAM_STATUS, statusInstagramDoProduto } from "@/utils/instagram";
 import type { Produto } from "@/types/produto";
 
 export function ProdutoCardSkeleton() {
@@ -169,6 +170,7 @@ export function ProdutoCard({
   // Aquisições — o custo é do lote (real/estimado/desconhecido); não há mais margem nem lucro no cadastro.
   const custo = rotuloCustoDoLote(produto);
   const exclusao = situacaoExclusao(produto);
+  const statusInstagram = statusInstagramDoProduto(produto);
   // Guardas síncronas via ref: os itens de menu disparam a mutation direto
   // via DropdownMenuItem.onSelect, sem guarda própria — duplo clique/seleção
   // real disparava duas mutations aceitas pelo backend (Etapa 20.18). Esta é
@@ -342,6 +344,14 @@ export function ProdutoCard({
                 <span>Reconstruído</span>
               </>
             ) : null}
+            {/* Item 2 do backlog — status manual de publicação, discreto (só leitura; muda na edição do produto). */}
+            <span aria-hidden>·</span>
+            <span
+              data-testid="instagram-status"
+              className={statusInstagram === "PUBLICADO" ? "text-primary" : undefined}
+            >
+              Instagram: {ROTULO_INSTAGRAM_STATUS[statusInstagram].toLowerCase()}
+            </span>
             {exclusao ? (
               <>
                 <span aria-hidden>·</span>

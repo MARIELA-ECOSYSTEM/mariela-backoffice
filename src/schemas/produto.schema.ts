@@ -1,4 +1,10 @@
 import { z } from "@/lib/zod";
+import {
+  INSTAGRAM_STATUS,
+  INSTAGRAM_URL_MAXIMO,
+  linkInstagramSeguro,
+  MENSAGEM_LINK_INVALIDO,
+} from "@/utils/instagram";
 
 /** Espelha `@IsNumber({ maxDecimalPlaces: 2 })` do backend (class-validator). */
 function temAteDuasCasasDecimais(valor: number): boolean {
@@ -38,6 +44,21 @@ export const produtoSchema = z.object({
     "Preço de venda deve ser maior que zero.",
   ),
   ehNovidade: z.boolean(),
+  /**
+   * Item 2 do backlog — link opcional: vazio = sem link (o envio converte em `null`); preenchido, só http/https válido
+   * (`linkInstagramSeguro`, mesma regra do backend, que continua sendo a autoridade).
+   */
+  instagramUrl: z
+    .string()
+    .trim()
+    .max(INSTAGRAM_URL_MAXIMO, `Máximo de ${INSTAGRAM_URL_MAXIMO} caracteres.`)
+    .refine(
+      // Acima do limite só a mensagem de tamanho aparece (o `max` acima já recusou).
+      (valor) =>
+        valor === "" || valor.length > INSTAGRAM_URL_MAXIMO || linkInstagramSeguro(valor) !== null,
+      MENSAGEM_LINK_INVALIDO,
+    ),
+  instagramStatus: z.enum(INSTAGRAM_STATUS, "Status de publicação inválido."),
 });
 
 export type ProdutoFormValues = z.infer<typeof produtoSchema>;

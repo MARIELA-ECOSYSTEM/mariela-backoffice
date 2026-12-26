@@ -26,6 +26,9 @@ const produtoValido = {
   categoria: "Vestidos",
   precoVenda: "100",
   ehNovidade: false,
+  // Item 2 do backlog — o formulário sempre fornece os dois campos (link vazio = sem link).
+  instagramUrl: "",
+  instagramStatus: "NAO_PUBLICADO",
 };
 
 describe("produtoSchema (zod 4)", () => {
@@ -74,6 +77,66 @@ describe("produtoSchema (zod 4)", () => {
     expect(mensagens(produtoSchema.safeParse({ ...produtoValido, nome: "x".repeat(121) }))).toEqual(
       { nome: "Máximo de 120 caracteres." },
     );
+  });
+});
+
+describe("produtoSchema — Item 2 (Instagram)", () => {
+  it("aceita link vazio, http e https (aparado) e os dois status", () => {
+    for (const extra of [
+      { instagramUrl: "" },
+      { instagramUrl: "   " },
+      { instagramUrl: "https://www.instagram.com/p/C0d1g0/" },
+      { instagramUrl: "  http://instagram.com/marielaloja_  " },
+      { instagramStatus: "PUBLICADO" },
+      { instagramStatus: "PUBLICADO", instagramUrl: "" },
+    ]) {
+      const r = produtoSchema.safeParse({ ...produtoValido, ...extra });
+      expect({ extra, sucesso: r.success }).toEqual({ extra, sucesso: true });
+    }
+    expect(
+      produtoSchema.safeParse({ ...produtoValido, instagramUrl: "  https://instagram.com/p/X/ " })
+        .data?.instagramUrl,
+    ).toBe("https://instagram.com/p/X/");
+  });
+
+  it("recusa protocolos perigosos/não http(s), texto solto e link sem domínio, com a mensagem do backend", () => {
+    for (const instagramUrl of [
+      "javascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript:msgbox(1)",
+      "file:///C:/x",
+      "ftp://instagram.com/p/x",
+      "instagram.com/p/x",
+      "//instagram.com/p/x",
+      "https:instagram.com/p/x",
+      "https://localhost/p/x",
+      "https://insta gram.com/p",
+      "não é link",
+    ]) {
+      expect({
+        instagramUrl,
+        erros: mensagens(produtoSchema.safeParse({ ...produtoValido, instagramUrl })),
+      }).toEqual({
+        instagramUrl,
+        erros: { instagramUrl: "Informe um link válido começando com http:// ou https://." },
+      });
+    }
+    expect(
+      mensagens(
+        produtoSchema.safeParse({
+          ...produtoValido,
+          instagramUrl: `https://instagram.com/${"a".repeat(500)}`,
+        }),
+      ),
+    ).toMatchObject({ instagramUrl: "Máximo de 500 caracteres." });
+  });
+
+  it("status: só PUBLICADO ou NAO_PUBLICADO", () => {
+    for (const instagramStatus of ["publicado", "AGENDADO", "", null, undefined]) {
+      expect(mensagens(produtoSchema.safeParse({ ...produtoValido, instagramStatus }))).toEqual({
+        instagramStatus: "Status de publicação inválido.",
+      });
+    }
   });
 });
 

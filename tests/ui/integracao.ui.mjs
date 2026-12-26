@@ -21,6 +21,10 @@
  *   - Item 1 senha do vendedor: na criação, senha e confirmação visíveis e validadas (obrigatória, mínimo, conferência);
  *           na edição, nenhum campo ou mensagem de senha e o PUT sem `senha`/`confirmacaoSenha`; a redefinição segue
  *           pelo `SenhaDialog` (`PATCH /vendedores/:id/senha`).
+ *   - Item 2 Instagram no produto (link opcional + status manual) no `ProdutoForm`: cadastro e edição em Produtos e
+ *           cadastro dentro da aquisição; padrão "Não publicado" (inclusive produto antigo sem os campos); link inválido
+ *           ou perigoso não é enviado; prévia só com texto e link seguro em nova aba; limpar/alterar/remover o link;
+ *           erro 400 do backend no campo; status discreto na listagem.
  *
  * Isolamento — NENHUMA chamada real: o Vite sobe com `VITE_USE_MOCK_API=false` e `VITE_API_URL` num caminho FICTÍCIO
  * da mesma origem, atendido por um backend FALSO em memória (dados fictícios). Toda requisição para fora de
@@ -177,6 +181,8 @@ function produtoCriado(id, numero, corpo) {
   return {
     id,
     codProduto: `PRD-${String(9100 + numero)}`,
+    // Item 2 — como o backend grava: link vazio/ausente = null; status ausente = NAO_PUBLICADO.
+    instagramStatus: "NAO_PUBLICADO",
     descricao: "",
     colecaoId: null,
     campanhaId: null,
@@ -190,6 +196,35 @@ function produtoCriado(id, numero, corpo) {
     criadoEm: AGORA,
     atualizadoEm: AGORA,
     ...dados,
+    instagramUrl: dados.instagramUrl?.trim() || null,
+  };
+}
+
+const AQUISICAO_RASCUNHO = "aquisicao-ficticia-rascunho";
+
+/** Item 2 — aquisição em rascunho, ainda sem itens (só para abrir "Adicionar produto"). */
+function aquisicaoRascunho() {
+  return {
+    id: AQUISICAO_RASCUNHO,
+    codAquisicao: "AQ-009001",
+    situacao: "rascunho",
+    data: "2026-11-20T12:00:00.000Z",
+    local: "Local Fictício",
+    cidade: "Cidade Fictícia",
+    uf: "PB",
+    observacao: null,
+    valorOperacional: 0,
+    complementoOperacional: null,
+    itens: [],
+    totalMercadorias: 0,
+    desembolsoTotal: 0,
+    quantidadeProdutos: 0,
+    quantidadeUnidades: 0,
+    receitaPotencial: 0,
+    confirmadaEm: null,
+    versao: 0,
+    criadoEm: AGORA,
+    atualizadoEm: AGORA,
   };
 }
 
@@ -675,6 +710,27 @@ function criarBackend() {
             message: "Produto não encontrado.",
           });
     }
+    // Item 2 (Instagram) — edição completa do produto: grava o corpo como o backend (campos ausentes mantidos; link
+    // vazio/null vira null). A validação de verdade é do backend (testada lá); aqui, o que a tela envia e mostra.
+    if (metodo === "PUT" && /^\/produtos\/[^/]+$/.test(caminho)) {
+      const c = comportamentos.shift();
+      if (c?.tipo === "erro-400") return recusa400(route, c.field, c.message);
+      const produto = produtos.find((p) => p.id === id);
+      if (!produto)
+        return json(route, 404, { statusCode: 404, code: "NOT_FOUND", message: "Não encontrado." });
+      const { instagramUrl, ...dados } = corpo;
+      Object.assign(produto, dados, { atualizadoEm: AGORA });
+      if (instagramUrl !== undefined) produto.instagramUrl = instagramUrl?.trim() || null;
+      return json(route, 200, { data: produto });
+    }
+    // Item 2 — a tela de edição do produto também carrega a galeria (vazia aqui: o item não mexe em fotos).
+    if (metodo === "GET" && /^\/produtos\/[^/]+\/midias$/.test(caminho))
+      return json(route, 200, { data: { midias: [], variantes: [] } });
+    // Item 2 — cadastro de produto DENTRO de uma aquisição em rascunho (mesmo `ProdutoForm`/`useCadastroProduto`).
+    if (metodo === "GET" && caminho === "/aquisicoes/ultimo-custo")
+      return json(route, 200, { data: null });
+    if (metodo === "GET" && caminho === `/aquisicoes/${AQUISICAO_RASCUNHO}`)
+      return json(route, 200, { data: aquisicaoRascunho() });
     if (metodo === "DELETE" && /^\/produtos\/[^/]+$/.test(caminho)) {
       const produto = produtos.find((p) => p.id === id);
       if (produto && produto.quantidadeTotal > 0) {
@@ -1720,6 +1776,234 @@ describe("Item 1 — senha do vendedor: só na criação; edição sem senha; re
           corpo: { senha: "nova-senha-ficticia" },
         },
       ]);
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+// ─── Item 2: publicação no Instagram (link opcional + status manual) ───────────────────────────────────────────────
+
+describe("Item 2 — Instagram no produto: cadastro, edição, listagem e cadastro dentro da aquisição", () => {
+  const LINK = "https://www.instagram.com/p/UiItem2a/";
+  const LINK_NOVO = "https://www.instagram.com/p/UiItem2b/?igsh=ficticio";
+  const MSG_LINK = "Informe um link válido começando com http:// ou https://.";
+  const previa = (escopo) => escopo.locator('[data-testid="instagram-previa"]');
+  const statusSelecionado = async (escopo) =>
+    (await escopo.locator("#instagramStatus").innerText()).trim();
+  const putsDeProduto = (s) =>
+    s.backend.escritas.filter((e) => e.metodo === "PUT" && /^\/produtos\/[^/]+$/.test(e.caminho));
+
+  /** Prévia segura: só texto + link http(s) em nova aba, sem `opener`/`referrer`; nada incorporado do Instagram. */
+  async function conferirPrevia(escopo, href, resumo) {
+    const caixa = previa(escopo);
+    await caixa.waitFor();
+    assert.match(await caixa.innerText(), new RegExp(resumo.replace(/[.?/]/g, "\\$&")));
+    const link = caixa.getByRole("link", { name: "Abrir em nova aba" });
+    assert.equal(await link.getAttribute("href"), href);
+    assert.equal(await link.getAttribute("target"), "_blank");
+    assert.equal(await link.getAttribute("rel"), "noopener noreferrer");
+    assert.equal(
+      await escopo.locator("iframe, embed, object, script[src*='instagram']").count(),
+      0,
+    );
+  }
+
+  test("cadastro em Produtos: padrão “Não publicado”; link inválido não envia; prévia segura; limpar; POST com os dois campos", async () => {
+    const s = await novaSessao();
+    try {
+      await abrirNovoProduto(s);
+      const main = s.pagina.locator("main");
+      assert.equal(await statusSelecionado(main), "Não publicado");
+      assert.equal(await s.pagina.locator("#instagramUrl").inputValue(), "");
+      assert.equal(await previa(main).count(), 0);
+      await preencherProduto(s, "Vestido Instagram Fictício");
+
+      // Protocolos perigosos ou texto solto: sem prévia, sem `href` perigoso, mensagem no campo e NENHUM POST.
+      for (const invalido of [
+        "javascript:alert(1)",
+        "data:text/html,<b>x</b>",
+        "instagram.com/p/x",
+      ]) {
+        await s.pagina.locator("#instagramUrl").fill(invalido);
+        assert.equal(await previa(main).count(), 0);
+        assert.equal(await s.pagina.locator('a[href^="javascript"], a[href^="data:"]').count(), 0);
+        await s.pagina.getByRole("button", { name: "Criar produto" }).click();
+        await s.pagina.getByText(MSG_LINK).waitFor();
+      }
+      assert.equal(postsDeProduto(s).length, 0, "nada enviado com link inválido");
+
+      // Link válido: prévia simples; "Limpar link" esvazia e some com a prévia.
+      await s.pagina.locator("#instagramUrl").fill(LINK);
+      await conferirPrevia(main, LINK, "instagram.com/p/UiItem2a");
+      await s.pagina.getByRole("button", { name: "Limpar link" }).click();
+      assert.equal(await s.pagina.locator("#instagramUrl").inputValue(), "");
+      assert.equal(await previa(main).count(), 0);
+      assert.equal(await s.pagina.getByRole("button", { name: "Limpar link" }).count(), 0);
+
+      // Status manual + link: um POST com os dois campos.
+      await s.pagina.locator("#instagramUrl").fill(`  ${LINK}  `);
+      await s.escolher(s.pagina.locator("#instagramStatus"), "Publicado");
+      await s.pagina.getByRole("button", { name: "Criar produto" }).click();
+      await esperarProdutoCriado(s);
+      const [post, ...outros] = postsDeProduto(s);
+      assert.equal(outros.length, 0);
+      assert.equal(post.corpo.instagramUrl, LINK, "o link vai aparado");
+      assert.equal(post.corpo.instagramStatus, "PUBLICADO");
+      assert.equal(s.backend.produtos.at(-1).instagramUrl, LINK);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("cadastro sem mexer nos campos: POST com NAO_PUBLICADO e link vazio (sem link)", async () => {
+    const s = await novaSessao();
+    try {
+      await abrirNovoProduto(s);
+      await preencherProduto(s, "Blusa Sem Instagram Fictícia");
+      await s.pagina.getByRole("button", { name: "Criar produto" }).click();
+      await esperarProdutoCriado(s);
+      const [post] = postsDeProduto(s);
+      assert.equal(post.corpo.instagramStatus, "NAO_PUBLICADO");
+      assert.equal(post.corpo.instagramUrl, "");
+      assert.equal(s.backend.produtos.at(-1).instagramUrl, null);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("edição de produto ANTIGO (sem os campos): abre “Não publicado”; adiciona, altera e remove o link; alterna o status; listagem mostra o status", async () => {
+    const s = await novaSessao();
+    try {
+      assert.equal("instagramStatus" in s.backend.produtos[0], false, "produto anterior ao item");
+      await s.abrir("/produtos", "Vestido Fictício");
+      assert.equal(
+        await s.pagina.locator('[data-testid="instagram-status"]').first().innerText(),
+        "Instagram: não publicado",
+      );
+
+      const editar = async () => {
+        await s.abrir(`/produtos/${PRODUTO_COM_ESTOQUE}/editar`, "Salvar alterações");
+      };
+      const salvar = async (quantidade) => {
+        await s.pagina.getByRole("button", { name: "Salvar alterações" }).click();
+        await s.pagina.getByText("Produto atualizado com sucesso.").first().waitFor();
+        await esperarAte(
+          async () => putsDeProduto(s).length === quantidade,
+          `${quantidade} PUT(s)`,
+        );
+        return putsDeProduto(s).at(-1).corpo;
+      };
+
+      // 1) adiciona link e publica.
+      await editar();
+      const main = s.pagina.locator("main");
+      assert.equal(await statusSelecionado(main), "Não publicado");
+      assert.equal(await s.pagina.locator("#instagramUrl").inputValue(), "");
+      await s.pagina.locator("#instagramUrl").fill(LINK);
+      await s.escolher(s.pagina.locator("#instagramStatus"), "Publicado");
+      let corpo = await salvar(1);
+      assert.equal(corpo.instagramUrl, LINK);
+      assert.equal(corpo.instagramStatus, "PUBLICADO");
+      assert.equal(corpo.nome, "Vestido Fictício", "os demais campos seguem no PUT");
+
+      // 2) a edição reabre com o gravado (prévia incluída) e altera o link.
+      await editar();
+      assert.equal(await statusSelecionado(main), "Publicado");
+      assert.equal(await s.pagina.locator("#instagramUrl").inputValue(), LINK);
+      await conferirPrevia(main, LINK, "instagram.com/p/UiItem2a");
+      await s.pagina.locator("#instagramUrl").fill(LINK_NOVO);
+      await conferirPrevia(main, LINK_NOVO, "instagram.com/p/UiItem2b");
+      corpo = await salvar(2);
+      assert.equal(corpo.instagramUrl, LINK_NOVO);
+
+      // 3) remove o link (Limpar) e volta a "Não publicado".
+      await editar();
+      await s.pagina.getByRole("button", { name: "Limpar link" }).click();
+      await s.escolher(s.pagina.locator("#instagramStatus"), "Não publicado");
+      corpo = await salvar(3);
+      assert.equal(corpo.instagramUrl, "");
+      assert.equal(corpo.instagramStatus, "NAO_PUBLICADO");
+      assert.equal(s.backend.produtos[0].instagramUrl, null);
+
+      // 4) publicado SEM link é permitido; a listagem mostra o status de forma discreta.
+      await editar();
+      await s.escolher(s.pagina.locator("#instagramStatus"), "Publicado");
+      await salvar(4);
+      await s.abrir("/produtos", "Vestido Fictício");
+      await esperarAte(
+        async () =>
+          (await s.pagina.locator('[data-testid="instagram-status"]').first().innerText()) ===
+          "Instagram: publicado",
+        "status publicado na listagem",
+      );
+
+      // Link inválido na edição: mensagem no campo e nenhum PUT a mais.
+      await editar();
+      await s.pagina.locator("#instagramUrl").fill("javascript:alert(1)");
+      await s.pagina.getByRole("button", { name: "Salvar alterações" }).click();
+      await s.pagina.getByText(MSG_LINK).waitFor();
+      await dormir(300);
+      assert.equal(putsDeProduto(s).length, 4);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("erro 400 do backend no link aparece no campo e o formulário mantém o que foi digitado", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir(`/produtos/${PRODUTO_COM_ESTOQUE}/editar`, "Salvar alterações");
+      await s.pagina.locator("#instagramUrl").fill(LINK);
+      const motivo = "Link recusado pelo servidor (fictício).";
+      s.backend.comportamentos.push({ tipo: "erro-400", field: "instagramUrl", message: motivo });
+      await s.pagina.getByRole("button", { name: "Salvar alterações" }).click();
+      // A mensagem do backend aparece NO CAMPO (além do aviso geral).
+      await s.pagina.locator("#instagramUrl-erro").getByText(motivo).waitFor();
+      assert.equal(await s.pagina.locator("#instagramUrl").inputValue(), LINK);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("cadastro DENTRO da aquisição: o mesmo ProdutoForm mostra os campos; POST com link e status; segue para o item", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir(`/aquisicoes/${AQUISICAO_RASCUNHO}`, "AQ-009001");
+      await s.pagina.getByRole("button", { name: "Adicionar produto" }).first().click();
+      await s.dialogo().getByText("Adicionar produto à aquisição").waitFor();
+      const dialogo = s.dialogo();
+      assert.equal(await statusSelecionado(dialogo), "Não publicado");
+      assert.equal(await previa(dialogo).count(), 0);
+
+      await dialogo.locator("#nome").fill("Conjunto Aquisição Fictício");
+      await s.escolher(dialogo.locator("#categoria"), "Vestidos");
+      await dialogo.locator("#precoVenda").fill("149.9");
+      await dialogo.locator("#instagramUrl").fill("ftp://instagram.com/p/x");
+      await dialogo.getByRole("button", { name: "Criar produto" }).click();
+      await dialogo.getByText(MSG_LINK).waitFor();
+      assert.equal(postsDeProduto(s).length, 0);
+
+      await dialogo.locator("#instagramUrl").fill(LINK);
+      await conferirPrevia(dialogo, LINK, "instagram.com/p/UiItem2a");
+      await s.escolher(dialogo.locator("#instagramStatus"), "Publicado");
+      await dialogo.getByRole("button", { name: "Criar produto" }).click();
+      await s.pagina
+        .getByText("Produto cadastrado. Agora informe custo, preço e quantidades.")
+        .first()
+        .waitFor();
+      const [post, ...outros] = postsDeProduto(s);
+      assert.equal(outros.length, 0);
+      assert.match(post.corpo.idempotencyKey, UUID, "mesma orquestração (useCadastroProduto)");
+      assert.equal(post.corpo.instagramUrl, LINK);
+      assert.equal(post.corpo.instagramStatus, "PUBLICADO");
+      // O fluxo da aquisição continua: o editor do item abre para o produto criado.
+      await s.dialogo().getByText("Conjunto Aquisição Fictício").first().waitFor();
+      assert.equal(
+        s.backend.escritas.filter((e) => e.caminho.startsWith("/aquisicoes")).length,
+        0,
+        "nada é gravado na aquisição antes de o item ser salvo",
+      );
     } finally {
       await s.encerrar();
     }
