@@ -203,3 +203,37 @@ export interface ContasAReceber {
   };
   clientes: ClienteAReceber[];
 }
+
+/** Item 4 — totais de tarifas de adquirente (a partir dos snapshots dos pagamentos). Líquido = estimado. */
+export interface TotaisTarifas {
+  pagamentos: number;
+  valorOriginal: number;
+  valorProcessado: number;
+  tarifas: number;
+  acrescimos: number;
+  liquidoEstimado: number;
+  tarifasAbsorvidas: number;
+  tarifasRepassadas: number;
+  /** Item 4 — valor original devolvido à cliente (cancelamentos e devoluções). */
+  valorOriginalDevolvido: number;
+  acrescimosDevolvidos: number;
+  /** Acréscimos cobrados e não devolvidos (saldo remanescente). */
+  acrescimosRetidos: number;
+  /** Tarifa recuperada da adquirente — regra aprovada: a adquirente não devolve (0). */
+  tarifasRecuperadas: number;
+  /** Tarifa da parte devolvida não recuperada da adquirente (custo da loja). */
+  tarifasNaoRecuperadas: number;
+}
+
+export interface LinhaRelatorioTarifas extends TotaisTarifas {
+  chave: string;
+  rotulo: string;
+}
+
+export interface RelatorioTarifas {
+  periodo: PeriodoRelatorio;
+  resumo: TotaisTarifas;
+  porAdquirente: LinhaRelatorioTarifas[];
+  porModalidade: LinhaRelatorioTarifas[];
+  porBandeira: LinhaRelatorioTarifas[];
+}

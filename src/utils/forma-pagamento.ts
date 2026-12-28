@@ -1,4 +1,5 @@
-import type { Adquirente, ModalidadeTarifa } from "@/types/adquirente";
+import type { Adquirente, Bandeira, ModalidadeTarifa } from "@/types/adquirente";
+import { BANDEIRAS } from "@/utils/tarifas";
 
 /**
  * Fase 5.3 — formas de pagamento do Backoffice: os cinco códigos FECHADOS do backend (Fase 5.1,
@@ -51,9 +52,19 @@ export function ehFormaRecebimento(valor: unknown): valor is FormaRecebimento {
   return typeof valor === "string" && (FORMAS_RECEBIMENTO as readonly string[]).includes(valor);
 }
 
-/** Só os cartões exigem adquirente (com tarifa configurada). DINHEIRO, PIX e FIADO nunca a aceitam. */
+/** Só os cartões exigem adquirente (com tarifa configurada). DINHEIRO e FIADO nunca a aceitam. */
 export function exigeAdquirente(forma: FormaPagamento): boolean {
   return forma === "CARTAO_DE_DEBITO" || forma === "CARTAO_DE_CREDITO";
+}
+
+/** Item 4 — o PIX também identifica a adquirente que o recebeu (para a tarifa PIX dela). */
+export function aceitaAdquirente(forma: FormaPagamento): boolean {
+  return exigeAdquirente(forma) || forma === "PIX";
+}
+
+/** Item 4 — crédito acima de 3x: o cliente paga o acréscimo (gross-up do backend), que precisa ser confirmado. */
+export function temRepasseAoCliente(forma: FormaPagamento | "", parcelas: number | null): boolean {
+  return forma === "CARTAO_DE_CREDITO" && parcelas !== null && parcelas > 3;
 }
 
 /**
@@ -71,6 +82,8 @@ export interface OpcaoAdquirente {
   nome: string;
   /** Parcelas configuradas, em ordem crescente (débito: sempre [1]). */
   parcelas: number[];
+  /** Item 4 — bandeiras aceitas em cada quantidade de parcelas (todas, quando há tarifa padrão). */
+  bandeiras: Record<number, Bandeira[]>;
 }
 
 /**
@@ -85,18 +98,32 @@ export function adquirentesParaCartao(
   if (!modalidade) return [];
   return adquirentes
     .filter((adquirente) => adquirente.ativo && !adquirente.excluidoEm)
-    .map((adquirente) => ({
-      id: adquirente.id,
-      nome: adquirente.nome,
-      parcelas: adquirente.tabelaTarifas
-        .filter(
-          (tarifa) =>
-            tarifa.modalidade === modalidade && (modalidade === "credito" || tarifa.parcelas === 1),
-        )
-        .map((tarifa) => tarifa.parcelas)
-        .sort((a, b) => a - b),
-    }))
+    .map((adquirente) => {
+      const linhas = adquirente.tabelaTarifas.filter(
+        (tarifa) =>
+          tarifa.modalidade === modalidade && (modalidade === "credito" || tarifa.parcelas === 1),
+      );
+      const parcelas = [...new Set(linhas.map((tarifa) => tarifa.parcelas))].sort((a, b) => a - b);
+      const bandeiras: Record<number, Bandeira[]> = {};
+      for (const n of parcelas) {
+        const daParcela = linhas.filter((tarifa) => tarifa.parcelas === n);
+        bandeiras[n] = daParcela.some((tarifa) => !tarifa.bandeira)
+          ? [...BANDEIRAS]
+          : BANDEIRAS.filter((b) => daParcela.some((tarifa) => tarifa.bandeira === b));
+      }
+      return { id: adquirente.id, nome: adquirente.nome, parcelas, bandeiras };
+    })
     .filter((opcao) => opcao.parcelas.length > 0)
+    .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+}
+
+/** Item 4 — adquirentes que recebem PIX: todas as ativas (a tarifa PIX, se houver, é da loja). */
+export function adquirentesParaPix(
+  adquirentes: readonly Adquirente[],
+): { id: string; nome: string }[] {
+  return adquirentes
+    .filter((adquirente) => adquirente.ativo && !adquirente.excluidoEm)
+    .map((adquirente) => ({ id: adquirente.id, nome: adquirente.nome }))
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
@@ -105,6 +132,8 @@ export interface EscolhaFormaRecebimento {
   forma: FormaRecebimento | "";
   adquirenteId: string;
   parcelas: number | null;
+  /** Item 4 — só nos cartões. */
+  bandeira?: Bandeira | "";
 }
 
 /** Motivo pelo qual a escolha ainda não pode ser enviada (`null` = completa). */
@@ -113,6 +142,13 @@ export function pendenciaDaEscolha(
   opcoes: readonly OpcaoAdquirente[],
 ): string | null {
   if (!ehFormaRecebimento(escolha.forma)) return "Escolha a forma de pagamento.";
+  if (escolha.forma === "PIX") {
+    // Item 4 — a adquirente do PIX é OPCIONAL: sem ela, o PIX é isento (ex.: PIX direto na conta da loja). Só uma
+    // adquirente que não está mais disponível impede seguir.
+    if (escolha.adquirenteId && !opcoes.some((opcao) => opcao.id === escolha.adquirenteId))
+      return "A adquirente escolhida no PIX não está mais disponível.";
+    return null;
+  }
   if (!exigeAdquirente(escolha.forma)) return null;
   const adquirente = opcoes.find((opcao) => opcao.id === escolha.adquirenteId);
   if (!adquirente) return "Escolha a adquirente do cartão.";
@@ -121,6 +157,9 @@ export function pendenciaDaEscolha(
     (escolha.parcelas === null || !adquirente.parcelas.includes(escolha.parcelas))
   )
     return "Escolha o número de parcelas do cartão.";
+  const parcelas = escolha.forma === "CARTAO_DE_DEBITO" ? 1 : escolha.parcelas!;
+  if (!escolha.bandeira || !(adquirente.bandeiras?.[parcelas] ?? []).includes(escolha.bandeira))
+    return "Escolha a bandeira do cartão.";
   return null;
 }
 
@@ -131,10 +170,14 @@ export function pendenciaDaEscolha(
 export function camposDaForma(escolha: EscolhaFormaRecebimento & { forma: FormaRecebimento }): {
   adquirenteId?: string;
   parcelas?: number;
+  bandeira?: Bandeira;
 } {
+  if (escolha.forma === "PIX")
+    return escolha.adquirenteId ? { adquirenteId: escolha.adquirenteId } : {};
   if (!exigeAdquirente(escolha.forma)) return {};
   return {
     adquirenteId: escolha.adquirenteId,
     parcelas: escolha.forma === "CARTAO_DE_DEBITO" ? 1 : (escolha.parcelas ?? 1),
+    ...(escolha.bandeira ? { bandeira: escolha.bandeira } : {}),
   };
 }

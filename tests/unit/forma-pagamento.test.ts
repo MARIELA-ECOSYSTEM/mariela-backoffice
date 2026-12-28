@@ -48,27 +48,29 @@ const ADQUIRENTES: Adquirente[] = [
     id: "a1",
     nome: "Stone",
     tabelaTarifas: [
-      { id: "t1", modalidade: "credito", parcelas: 6, percentual: 5 },
-      { id: "t2", modalidade: "debito", parcelas: 1, percentual: 1.5 },
-      { id: "t3", modalidade: "credito", parcelas: 1, percentual: 3 },
+      { id: "t1", modalidade: "credito", bandeira: null, parcelas: 6, percentual: 5 },
+      { id: "t2", modalidade: "debito", bandeira: null, parcelas: 1, percentual: 1.5 },
+      { id: "t3", modalidade: "credito", bandeira: null, parcelas: 1, percentual: 3 },
     ],
   }),
   adquirente({
     id: "a2",
     nome: "Cielo",
-    tabelaTarifas: [{ id: "t4", modalidade: "credito", parcelas: 3, percentual: 4 }],
+    tabelaTarifas: [
+      { id: "t4", modalidade: "credito", bandeira: "ELO", parcelas: 3, percentual: 4 },
+    ],
   }),
   adquirente({
     id: "a3",
     nome: "Inativa",
     ativo: false,
-    tabelaTarifas: [{ id: "t5", modalidade: "debito", parcelas: 1, percentual: 1 }],
+    tabelaTarifas: [{ id: "t5", modalidade: "debito", bandeira: null, parcelas: 1, percentual: 1 }],
   }),
   adquirente({
     id: "a4",
     nome: "Excluída",
     excluidoEm: "2026-01-01",
-    tabelaTarifas: [{ id: "t6", modalidade: "debito", parcelas: 1, percentual: 1 }],
+    tabelaTarifas: [{ id: "t6", modalidade: "debito", bandeira: null, parcelas: 1, percentual: 1 }],
   }),
 ];
 
@@ -156,13 +158,16 @@ describe("cartões: adquirente e parcelas", () => {
     ]);
   });
 
-  test("opções: só ativas, não excluídas, com tarifa para o cartão; crédito lista as parcelas configuradas", () => {
+  test("opções: só ativas, não excluídas, com tarifa para o cartão; crédito lista as parcelas e as bandeiras de cada uma (Item 4)", () => {
+    const todas = ["VISA", "MASTERCARD", "ELO", "HIPERCARD", "AMERICAN_EXPRESS"];
     expect(adquirentesParaCartao(ADQUIRENTES, "CARTAO_DE_CREDITO")).toEqual([
-      { id: "a2", nome: "Cielo", parcelas: [3] },
-      { id: "a1", nome: "Stone", parcelas: [1, 6] },
+      // só tarifa específica (ELO) → só essa bandeira
+      { id: "a2", nome: "Cielo", parcelas: [3], bandeiras: { 3: ["ELO"] } },
+      // tarifa padrão → todas as bandeiras
+      { id: "a1", nome: "Stone", parcelas: [1, 6], bandeiras: { 1: todas, 6: todas } },
     ]);
     expect(adquirentesParaCartao(ADQUIRENTES, "CARTAO_DE_DEBITO")).toEqual([
-      { id: "a1", nome: "Stone", parcelas: [1] },
+      { id: "a1", nome: "Stone", parcelas: [1], bandeiras: { 1: todas } },
     ]);
     expect(adquirentesParaCartao(ADQUIRENTES, "PIX")).toEqual([]);
   });
@@ -183,17 +188,54 @@ describe("cartões: adquirente e parcelas", () => {
     ).toBe("Escolha o número de parcelas do cartão.");
     expect(
       pendenciaDaEscolha({ forma: "CARTAO_DE_CREDITO", adquirenteId: "a1", parcelas: 6 }, opcoes),
+    ).toBe("Escolha a bandeira do cartão.");
+    expect(
+      pendenciaDaEscolha(
+        { forma: "CARTAO_DE_CREDITO", adquirenteId: "a2", parcelas: 3, bandeira: "VISA" },
+        opcoes,
+      ),
+    ).toBe("Escolha a bandeira do cartão."); // Cielo 3x só aceita ELO
+    expect(
+      pendenciaDaEscolha(
+        { forma: "CARTAO_DE_CREDITO", adquirenteId: "a1", parcelas: 6, bandeira: "VISA" },
+        opcoes,
+      ),
     ).toBeNull();
+    // Item 4 — PIX: a adquirente é OPCIONAL (sem ela, isento); só uma adquirente indisponível impede seguir.
+    const pix = [{ id: "a1", nome: "Stone", parcelas: [1], bandeiras: {} }];
+    expect(pendenciaDaEscolha({ forma: "PIX", adquirenteId: "", parcelas: null }, pix)).toBeNull();
+    expect(
+      pendenciaDaEscolha({ forma: "PIX", adquirenteId: "a1", parcelas: null }, pix),
+    ).toBeNull();
+    expect(pendenciaDaEscolha({ forma: "PIX", adquirenteId: "", parcelas: null }, [])).toBeNull();
+    expect(pendenciaDaEscolha({ forma: "PIX", adquirenteId: "sumiu", parcelas: null }, pix)).toBe(
+      "A adquirente escolhida no PIX não está mais disponível.",
+    );
+    // PIX sem adquirente não envia adquirenteId (o backend registra o snapshot isento SEM_ADQUIRENTE).
+    expect(camposDaForma({ forma: "PIX", adquirenteId: "", parcelas: null })).toEqual({});
   });
 
   test("campos do payload: DINHEIRO/PIX sem adquirente; débito sempre 1 parcela; nunca `modalidade`", () => {
     expect(camposDaForma({ forma: "DINHEIRO", adquirenteId: "a1", parcelas: 3 })).toEqual({});
     expect(camposDaForma({ forma: "PIX", adquirenteId: "", parcelas: null })).toEqual({});
+    expect(camposDaForma({ forma: "PIX", adquirenteId: "a1", parcelas: null })).toEqual({
+      adquirenteId: "a1",
+    });
     expect(
-      camposDaForma({ forma: "CARTAO_DE_DEBITO", adquirenteId: "a1", parcelas: null }),
-    ).toEqual({ adquirenteId: "a1", parcelas: 1 });
-    const credito = camposDaForma({ forma: "CARTAO_DE_CREDITO", adquirenteId: "a1", parcelas: 6 });
-    expect(credito).toEqual({ adquirenteId: "a1", parcelas: 6 });
+      camposDaForma({
+        forma: "CARTAO_DE_DEBITO",
+        adquirenteId: "a1",
+        parcelas: null,
+        bandeira: "ELO",
+      }),
+    ).toEqual({ adquirenteId: "a1", parcelas: 1, bandeira: "ELO" });
+    const credito = camposDaForma({
+      forma: "CARTAO_DE_CREDITO",
+      adquirenteId: "a1",
+      parcelas: 6,
+      bandeira: "VISA",
+    });
+    expect(credito).toEqual({ adquirenteId: "a1", parcelas: 6, bandeira: "VISA" });
     expect("modalidade" in credito).toBe(false);
   });
 });
@@ -250,14 +292,46 @@ describe("Mock API — recebimento e baixa (espelho do backend)", () => {
       parcelas: 1,
     });
     expect(debito.data.pagamentos.at(-1)?.tarifaAplicada?.modalidade).toBe("debito");
+    // Item 4 — crédito acima de 3x: sem o total confirmado → 409; com o total da prévia → aceito.
+    const semConfirmar = await receber({
+      forma: "CARTAO_DE_CREDITO",
+      adquirenteId: "adq_001",
+      parcelas: 6,
+    }).then(
+      () => null,
+      (e: unknown) => e as ApiError,
+    );
+    expect(semConfirmar?.code).toBe("ACRESCIMO_NAO_CONFIRMADO");
+    const previa = (
+      await pedir<{ valorCobrado: number; acrescimo: number }>(
+        "POST",
+        "/vendas/pagamentos/previa",
+        {
+          forma: "CARTAO_DE_CREDITO",
+          valor: 1,
+          adquirenteId: "adq_001",
+          parcelas: 6,
+          bandeira: "VISA",
+        },
+      )
+    ).data;
+    expect(previa).toMatchObject({ valorCobrado: 1.06, acrescimo: 0.06 }); // 5,99% sobre R$ 1: 1,06 − round(0,0635) = 1,00
     const credito = await receber({
       forma: "CARTAO_DE_CREDITO",
       adquirenteId: "adq_001",
       parcelas: 6,
+      bandeira: "VISA",
+      valorCobradoConfirmado: previa.valorCobrado,
     });
     expect(credito.data.pagamentos.at(-1)).toMatchObject({
       forma: "CARTAO_DE_CREDITO",
       parcelas: 6,
+      valor: 1,
+    });
+    expect(credito.data.pagamentos.at(-1)?.tarifaAplicada).toMatchObject({
+      bandeira: "VISA",
+      acrescimo: 0.06,
+      responsavel: "CLIENTE",
     });
     expect(credito.data.valorPendente).toBeCloseTo(venda.valorPendente - 4, 2);
   });

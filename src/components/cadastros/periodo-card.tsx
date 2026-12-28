@@ -21,6 +21,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { CodigoBadge } from "@/components/common/codigo-badge";
+import { useFocoMenuAcoes } from "@/hooks/use-foco-menu-acoes";
 import { cn } from "@/lib/utils";
 import { formatarData } from "@/utils/format";
 import { LABEL_VIGENCIA, statusVigencia, type ItemVitrine } from "@/utils/vitrine";
@@ -54,6 +55,8 @@ export function PeriodoCard({
   onGerenciarProdutos: () => void;
   onExcluir: () => void;
 }) {
+  // Editar e Excluir abrem diálogo: o menu não pode disputar o foco com ele (ver `useFocoMenuAcoes`).
+  const focoMenu = useFocoMenuAcoes();
   const status = statusVigencia(item);
   const ehCampanha = tipo === "campanha";
   const rotaDetalhe = ehCampanha ? "/campanhas/$id" : "/colecoes/$id";
@@ -108,29 +111,33 @@ export function PeriodoCard({
         </div>
 
         <div className="absolute right-3 top-3">
-          <DropdownMenu>
+          <DropdownMenu onOpenChange={focoMenu.aoMudarAbertura}>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="secondary"
                 size="icon"
+                ref={focoMenu.gatilhoRef}
                 className="size-8 bg-background/85 backdrop-blur"
                 aria-label={`Ações de ${item.nome}`}
               >
                 <MoreVertical aria-hidden className="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent align="end" onCloseAutoFocus={focoMenu.aoFecharMenu}>
               <DropdownMenuItem asChild>
                 <Link to={rotaDetalhe} params={{ id: item.id }}>
                   <Eye aria-hidden className="size-4" />
                   Visualizar
                 </Link>
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={onEditar}>
+              <DropdownMenuItem
+                onSelect={focoMenu.escolher(onEditar)}
+                onPointerLeave={focoMenu.naoDisputarFocoComDialogo}
+              >
                 <Pencil aria-hidden className="size-4" />
                 Editar
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={onAlternarStatus}>
+              <DropdownMenuItem onSelect={focoMenu.escolher(onAlternarStatus)}>
                 <Power aria-hidden className="size-4" />
                 {item.ativo ? "Inativar" : "Ativar"}
               </DropdownMenuItem>
@@ -139,7 +146,11 @@ export function PeriodoCard({
                 Gerenciar produtos
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={onExcluir} className="text-destructive">
+              <DropdownMenuItem
+                onSelect={focoMenu.escolher(onExcluir)}
+                onPointerLeave={focoMenu.naoDisputarFocoComDialogo}
+                className="text-destructive"
+              >
                 <Trash2 aria-hidden className="size-4" />
                 Excluir
               </DropdownMenuItem>

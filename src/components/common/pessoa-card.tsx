@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useFocoMenuAcoes } from "@/hooks/use-foco-menu-acoes";
 import { iniciais } from "@/utils/format";
 
 export function AvatarPessoa({
@@ -89,6 +90,8 @@ export function PessoaCard({
   acoes: PessoaAcao[];
   badgeExtra?: ReactNode;
 }) {
+  // Ações que abrem diálogo não disputam o foco com ele (ver `useFocoMenuAcoes`).
+  const focoMenu = useFocoMenuAcoes();
   return (
     <Card className="group flex h-full flex-col overflow-hidden rounded-xl shadow-card transition-all hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-elevated">
       <CardContent className="flex flex-1 flex-col gap-4 p-5">
@@ -121,14 +124,26 @@ export function PessoaCard({
 
           <div className="flex items-center gap-1">
             {acaoRapida}
-            <DropdownMenu>
+            <DropdownMenu onOpenChange={focoMenu.aoMudarAbertura}>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label={`Ações de ${nome}`}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  ref={focoMenu.gatilhoRef}
+                  aria-label={`Ações de ${nome}`}
+                >
                   <MoreVertical aria-hidden className="size-4" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-52">
-                <DropdownMenuItem onClick={onVisualizar}>
+              <DropdownMenuContent
+                align="end"
+                className="w-52"
+                onCloseAutoFocus={focoMenu.aoFecharMenu}
+              >
+                <DropdownMenuItem
+                  onClick={focoMenu.escolher(onVisualizar)}
+                  onPointerLeave={focoMenu.naoDisputarFocoComDialogo}
+                >
                   <Eye aria-hidden className="size-4" />
                   Visualizar
                 </DropdownMenuItem>
@@ -136,7 +151,8 @@ export function PessoaCard({
                   <div key={acao.label}>
                     {acao.separarAntes ? <DropdownMenuSeparator /> : null}
                     <DropdownMenuItem
-                      onClick={acao.onClick}
+                      onClick={focoMenu.escolher(acao.onClick)}
+                      onPointerLeave={focoMenu.naoDisputarFocoComDialogo}
                       className={acao.destrutivo ? "text-destructive" : undefined}
                     >
                       <acao.icon aria-hidden className="size-4" />

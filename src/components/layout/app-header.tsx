@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useAuth } from "@/hooks/use-auth";
+import { useFocoMenuAcoes } from "@/hooks/use-foco-menu-acoes";
 import { iniciais } from "@/utils/format";
 import { ThemeToggle } from "./theme-toggle";
 import { AlterarSenhaDialog } from "./alterar-senha-dialog";
@@ -26,6 +27,8 @@ export function AppHeader({ titulo, breadcrumbs }: { titulo: string; breadcrumbs
   const { usuario, logout } = useAuth();
   const [menuAberto, setMenuAberto] = useState(false);
   const [alterandoSenha, setAlterandoSenha] = useState(false);
+  // "Alterar minha senha" abre um diálogo: o menu do usuário não pode disputar o foco com ele (ver `useFocoMenuAcoes`).
+  const focoMenu = useFocoMenuAcoes();
   const rota = useRouterState({ select: (router) => router.location.pathname });
 
   // Fecha o menu off-canvas ao trocar de rota.
@@ -80,9 +83,10 @@ export function AppHeader({ titulo, breadcrumbs }: { titulo: string; breadcrumbs
 
       <div className="flex shrink-0 items-center gap-1">
         <ThemeToggle className="text-muted-foreground" />
-        <DropdownMenu>
+        <DropdownMenu onOpenChange={focoMenu.aoMudarAbertura}>
           <DropdownMenuTrigger asChild>
             <Button
+              ref={focoMenu.gatilhoRef}
               variant="ghost"
               className="h-auto gap-3 py-1.5 pl-2 pr-3"
               aria-label="Menu do usuário"
@@ -96,12 +100,19 @@ export function AppHeader({ titulo, breadcrumbs }: { titulo: string; breadcrumbs
               </span>
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56">
+          <DropdownMenuContent
+            align="end"
+            className="w-56"
+            onCloseAutoFocus={focoMenu.aoFecharMenu}
+          >
             <DropdownMenuLabel className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
               <User aria-hidden className="size-3.5" /> Sessão administrativa
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setAlterandoSenha(true)}>
+            <DropdownMenuItem
+              onSelect={focoMenu.escolher(() => setAlterandoSenha(true))}
+              onPointerLeave={focoMenu.naoDisputarFocoComDialogo}
+            >
               <KeyRound aria-hidden className="size-4" /> Alterar minha senha
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => void logout()}>

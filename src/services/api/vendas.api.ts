@@ -4,6 +4,8 @@ import { selecaoParaQuery } from "@/lib/filtros/facetas-servidor";
 import type { SelecaoFacetas } from "@/lib/filtros/facetas";
 import type { OrdenarVendaPor } from "@/utils/vendas-filtros";
 import type {
+  PreviaPagamento,
+  PreviaPagamentoPayload,
   BaixaParcelaPayload,
   CancelamentoPayload,
   RegistrarRecebimentoPayload,
@@ -72,6 +74,11 @@ export const vendasApi = {
   },
   async cancelar(id: string, payload: CancelamentoPayload): Promise<VendaDetalhe> {
     const { data } = await apiClient.post<VendaDetalhe>(`/vendas/${id}/cancelamento`, payload);
+    return data;
+  },
+  /** Item 4 — prévia de um recebimento/baixa (mesmo cálculo da confirmação). Nada é gravado. */
+  async previaPagamento(payload: PreviaPagamentoPayload): Promise<PreviaPagamento> {
+    const { data } = await apiClient.post<PreviaPagamento>("/vendas/pagamentos/previa", payload);
     return data;
   },
   async receberPagamento(id: string, payload: RegistrarRecebimentoPayload): Promise<VendaDetalhe> {

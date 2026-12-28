@@ -4,6 +4,7 @@ import type {
   RelatorioAquisicoes,
   RelatorioEstoque,
   RelatorioProdutos,
+  RelatorioTarifas,
   RelatorioVendas,
   RelatorioVisaoGeral,
 } from "@/types/relatorio";
@@ -39,6 +40,13 @@ export const relatoriosApi = {
   },
   async produtos(periodo: PeriodoConsulta = {}): Promise<RelatorioProdutos> {
     const { data } = await apiClient.get<RelatorioProdutos>("/relatorios/produtos", {
+      params: { ...periodo },
+    });
+    return data;
+  },
+  /** Item 4 — tarifas de adquirente dos pagamentos do período (snapshots). */
+  async tarifas(periodo: PeriodoConsulta = {}): Promise<RelatorioTarifas> {
+    const { data } = await apiClient.get<RelatorioTarifas>("/relatorios/tarifas", {
       params: { ...periodo },
     });
     return data;

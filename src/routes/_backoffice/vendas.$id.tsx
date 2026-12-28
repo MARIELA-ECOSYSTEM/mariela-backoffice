@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { ApiError } from "@/types/api";
+import { TarifaPagamento } from "@/components/vendas/tarifa-pagamento";
 import { useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import {
@@ -48,6 +50,7 @@ import {
 } from "@/services/operacoes/registro-operacoes";
 import { formatarData, formatarDataHora, formatarMoeda, pluralizar } from "@/utils/format";
 import { rotuloForma } from "@/utils/forma-pagamento";
+import { complementoAdquirenteDoPagamento } from "@/utils/tarifas";
 import { composicaoDoPagamento } from "@/utils/formas-venda";
 import { gerarIdempotencyKey } from "@/utils/idempotencia";
 import {
@@ -354,6 +357,11 @@ function VendaDetalhePage() {
               ? { adquirenteId: operacao.payload.adquirenteId }
               : {}),
             ...(operacao.payload.parcelas ? { parcelas: operacao.payload.parcelas } : {}),
+            // Item 4 — bandeira (cartões) e o total com acréscimo confirmado (crédito acima de 3x).
+            ...(operacao.payload.bandeira ? { bandeira: operacao.payload.bandeira } : {}),
+            ...(operacao.payload.valorCobradoConfirmado !== undefined
+              ? { valorCobradoConfirmado: operacao.payload.valorCobradoConfirmado }
+              : {}),
             idempotencyKey: operacao.chave,
           },
         });
@@ -369,6 +377,10 @@ function VendaDetalhePage() {
           "O servidor não confirmou o recebimento. Use “Tentar novamente” — não registre de novo.",
         );
       } else {
+        // Item 4 — o total com acréscimo mudou (tabela alterada): recalcula a prévia para nova confirmação.
+        if (err instanceof ApiError && err.code === "ACRESCIMO_NAO_CONFIRMADO") {
+          void queryClient.invalidateQueries({ queryKey: ["vendas", "previa-pagamento"] });
+        }
         toast.error(
           mensagemDeErro(
             err,
@@ -896,9 +908,16 @@ function VendaDetalhePage() {
                     </div>
                   ))}
                   {venda.observacao ? (
-                    <p className="rounded-xl bg-surface/70 px-3 py-2 text-sm text-muted-foreground">
-                      {venda.observacao}
-                    </p>
+                    // Item 4 — observação registrada pela vendedora na finalização (texto livre; nunca entra em cálculo).
+                    <div
+                      className="space-y-0.5 rounded-xl border border-primary/30 bg-primary-soft/30 px-3 py-2"
+                      data-testid="observacao-venda"
+                    >
+                      <p className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                        Observação da venda
+                      </p>
+                      <p className="whitespace-pre-wrap text-sm">{venda.observacao}</p>
+                    </div>
                   ) : null}
                 </CardContent>
               </Card>
@@ -1019,25 +1038,26 @@ function VendaDetalhePage() {
                     <p className="text-sm text-muted-foreground">Nenhum pagamento registrado.</p>
                   ) : (
                     venda.pagamentos.map((pagamento) => (
-                      <div
-                        key={pagamento.id}
-                        className="flex items-center justify-between gap-3 rounded-lg bg-surface/70 px-3 py-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm">
-                            {rotuloForma(pagamento.forma)}
-                            {pagamento.tarifaAplicada
-                              ? ` · ${pagamento.tarifaAplicada.adquirenteNome}${pagamento.parcelas > 1 ? ` · ${pagamento.parcelas}x` : ""}`
-                              : ""}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {formatarDataHora(pagamento.dataPagamento)}
-                            {pagamento.observacao ? ` · ${pagamento.observacao}` : ""}
-                          </p>
+                      <div key={pagamento.id} className="rounded-lg bg-surface/70 px-3 py-2">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm" data-testid="rotulo-pagamento">
+                              {rotuloForma(pagamento.forma)}
+                              {complementoAdquirenteDoPagamento(pagamento)}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {formatarDataHora(pagamento.dataPagamento)}
+                              {pagamento.observacao ? ` · ${pagamento.observacao}` : ""}
+                            </p>
+                          </div>
+                          <span className="text-sm tabular-nums">
+                            {formatarMoeda(pagamento.valor)}
+                          </span>
                         </div>
-                        <span className="text-sm tabular-nums">
-                          {formatarMoeda(pagamento.valor)}
-                        </span>
+                        {/* Item 4 — tarifa (snapshot): absorvida × repassada, acréscimo, total cobrado e líquido estimado. */}
+                        {pagamento.tarifaAplicada ? (
+                          <TarifaPagamento tarifa={pagamento.tarifaAplicada} />
+                        ) : null}
                       </div>
                     ))
                   )}
@@ -1088,6 +1108,46 @@ function VendaDetalhePage() {
                           </li>
                         ))}
                       </ul>
+                      {/* Item 4 — estorno por pagamento (gravado com o evento): original, acréscimo e tarifa não recuperada. */}
+                      {cancelamento.estornos?.length ? (
+                        <div
+                          className="space-y-1 rounded-md border border-border/70 px-3 py-2"
+                          data-testid="estornos-cancelamento"
+                        >
+                          <p className="text-xs font-medium">Estorno por forma de pagamento</p>
+                          <ul className="space-y-1.5">
+                            {cancelamento.estornos.map((estorno) => (
+                              <li
+                                key={estorno.pagamentoId}
+                                className="space-y-0.5 text-xs"
+                                data-estorno={estorno.forma}
+                              >
+                                <div className="flex justify-between gap-3">
+                                  <span>
+                                    {rotuloForma(estorno.forma)}
+                                    {estorno.adquirenteNome ? ` · ${estorno.adquirenteNome}` : ""}
+                                  </span>
+                                  <span className="font-medium tabular-nums">
+                                    {formatarMoeda(estorno.valorDevolvidoCliente)}
+                                  </span>
+                                </div>
+                                <p className="text-muted-foreground">
+                                  Original {formatarMoeda(estorno.valorOriginalDevolvido)}
+                                  {estorno.acrescimoDevolvido > 0
+                                    ? ` · acréscimo devolvido ${formatarMoeda(estorno.acrescimoDevolvido)}`
+                                    : ""}
+                                  {estorno.tarifaNaoRecuperada > 0
+                                    ? ` · tarifa não recuperada ${formatarMoeda(estorno.tarifaNaoRecuperada)}`
+                                    : ""}
+                                  {estorno.tarifaRecuperada > 0
+                                    ? ` · tarifa recuperada ${formatarMoeda(estorno.tarifaRecuperada)}`
+                                    : ""}
+                                </p>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
                     </CardContent>
                   </Card>
                 );

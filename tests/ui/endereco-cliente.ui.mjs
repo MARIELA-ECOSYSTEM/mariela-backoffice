@@ -279,6 +279,13 @@ async function novaSessao() {
       await pagina.getByRole("button", { name: `Ações de ${nome}` }).click();
       await pagina.getByRole("menuitem", { name: "Editar" }).click();
       await dialogo.getByText("Editar cliente").waitFor({ timeout: 30_000 });
+      // Pronto para digitar = estado observável, não uma pausa: o menu de ações terminou de sair (ele não pode mais
+      // mexer no foco) e o formulário já recebeu os dados da cliente (`form.reset` roda num efeito depois do render).
+      await pagina.getByRole("menu").waitFor({ state: "detached" });
+      await pagina.waitForFunction(
+        (esperado) => document.getElementById("nome")?.value === esperado,
+        nome,
+      );
     },
     async abrirNovo() {
       await pagina.getByRole("button", { name: "Nova cliente" }).first().click();
@@ -424,6 +431,72 @@ describe("inclusão, edição e remoção do endereço (Etapa 6.1)", () => {
     await s.dialogo.waitFor({ state: "detached" });
     const ficha = await s.abrirFicha("Ana Fictícia");
     await ficha.getByTestId("cliente-sem-endereco").waitFor();
+    await s.encerrar();
+  });
+});
+
+// ─── Foco ao abrir a edição pelo menu de ações ─────────────────────────────────────────────────────────────────────
+
+describe("foco ao abrir a edição pelo menu de ações (causa da perda de teclas)", () => {
+  /**
+   * Registra, desde antes de abrir o menu, toda saída de foco de DENTRO do diálogo para FORA dele. Antes da correção,
+   * o menu de ações (ainda montado na animação de saída) devolvia o foco ao botão "Ações" e focava o próprio menu no
+   * pointerleave — a trava do diálogo trazia o foco de volta, mas as teclas digitadas nesse intervalo se perdiam.
+   */
+  async function vigiarSaidasDeFoco(pagina) {
+    await pagina.evaluate(() => {
+      window.__saidasDeFoco = [];
+      document.addEventListener(
+        "focusout",
+        (evento) => {
+          const dialogo = document.querySelector('[role="dialog"]');
+          if (!dialogo || !dialogo.contains(evento.target)) return;
+          const destino = evento.relatedTarget;
+          if (destino && dialogo.contains(destino)) return;
+          window.__saidasDeFoco.push(
+            destino
+              ? destino.getAttribute("aria-label") ||
+                  destino.getAttribute("role") ||
+                  destino.tagName
+              : "BODY",
+          );
+        },
+        true,
+      );
+    });
+  }
+
+  test("depois de escolher 'Editar', o foco nunca sai do diálogo (o menu não devolve nem rouba o foco)", async () => {
+    const s = await novaSessao();
+    await s.abrirClientes();
+    await vigiarSaidasDeFoco(s.pagina);
+    await s.abrirEdicao("Ana Fictícia"); // espera o menu desmontar e o formulário carregar
+    assert.deepEqual(await s.pagina.evaluate(() => window.__saidasDeFoco), []);
+    assert.equal(
+      await s.pagina.evaluate(() =>
+        document.querySelector('[role="dialog"]')?.contains(document.activeElement),
+      ),
+      true,
+    );
+    // Digitar logo em seguida não perde nenhuma tecla.
+    await preencher(s, { "endereco-bairro": "Cabo Branco" });
+    assert.equal(await s.dialogo.locator("#endereco-bairro").inputValue(), "Cabo Branco");
+    assert.equal(await s.dialogo.locator("#nome").inputValue(), "Ana Fictícia");
+    await s.encerrar();
+  });
+
+  test("fechar o menu SEM escolher (Esc) continua devolvendo o foco ao botão 'Ações' (acessibilidade)", async () => {
+    const s = await novaSessao();
+    await s.abrirClientes();
+    const botao = s.pagina.getByRole("button", { name: "Ações de Ana Fictícia" });
+    await botao.click();
+    await s.pagina.getByRole("menuitem", { name: "Editar" }).waitFor();
+    await s.pagina.keyboard.press("Escape");
+    await s.pagina.getByRole("menu").waitFor({ state: "detached" });
+    await s.pagina.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "Ações de Ana Fictícia",
+    );
+    assert.equal(await s.dialogo.count(), 0, "nenhum diálogo foi aberto");
     await s.encerrar();
   });
 });

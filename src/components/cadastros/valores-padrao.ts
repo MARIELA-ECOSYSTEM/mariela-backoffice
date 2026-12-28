@@ -17,7 +17,8 @@ export const ADQUIRENTE_VALORES_PADRAO: AdquirenteFormValues = {
   nome: "",
   ativo: true,
   observacao: "",
-  tabelaTarifas: [],
+  celulas: {},
+  pix: { tipo: "ISENTO", percentual: "", valorFixo: "" },
 };
 
 export const CLIENTE_VALORES_PADRAO: ClienteFormValues = {

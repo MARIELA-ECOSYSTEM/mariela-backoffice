@@ -14,7 +14,7 @@
  *   POST   /vendas/:id/recebimentos     (Etapa 18.29 — recebimento posterior)
  *   POST   /vendas/:id/cancelamento
  */
-import type { ModalidadeTarifa } from "./adquirente";
+import type { Bandeira, ModalidadeTarifa, TipoTarifaPix } from "./adquirente";
 import type { FormaPagamento, FormaRecebimento } from "@/utils/forma-pagamento";
 
 /**
@@ -116,16 +116,32 @@ export interface ItemVenda {
   receitaLiquida?: number | null;
 }
 
-/** Snapshot da tarifa de adquirente aplicada a um pagamento no débito/crédito — nunca recalculado depois. */
+/**
+ * Snapshot da tarifa de adquirente aplicada a um pagamento (cartões e, no Item 4, PIX com adquirente) — nunca
+ * recalculado depois. Os campos do Item 4 são `null`/ausentes nos snapshots anteriores.
+ */
 export interface TarifaAplicada {
-  adquirenteId: string;
-  adquirenteNome: string;
-  modalidade: ModalidadeTarifa;
+  /** Item 4 — `null` só no PIX sem adquirente (`origemConfiguracao: "SEM_ADQUIRENTE"`, isento). */
+  adquirenteId: string | null;
+  adquirenteNome: string | null;
+  modalidade: ModalidadeTarifa | "pix";
   parcelas: number;
-  percentual: number;
+  /** `null` em PIX fixo/isento. */
+  percentual: number | null;
+  /** Valor PROCESSADO pela adquirente (com repasse, inclui o acréscimo). */
   valorBruto: number;
   valorTarifa: number;
+  /** Líquido ESTIMADO — nunca o valor efetivamente recebido da adquirente. */
   valorLiquido: number;
+  bandeira?: Bandeira | null;
+  tipoTarifa?: TipoTarifaPix | null;
+  origemConfiguracao?: "ESPECIFICA" | "PADRAO" | "PIX" | "SEM_ADQUIRENTE" | null;
+  valorFixo?: number | null;
+  valorOriginal?: number | null;
+  acrescimo?: number | null;
+  valorCobrado?: number | null;
+  responsavel?: "LOJA" | "CLIENTE" | null;
+  versaoTabela?: number | null;
 }
 
 /**
@@ -269,6 +285,28 @@ export interface CancelamentoVenda {
    * Ausente = backend anterior à Fase 22.6.3: NUNCA tratar como concluído.
    */
   efeitosPosteriores?: SituacaoEfeitosPosteriores;
+  /**
+   * Item 4 — estorno rateado entre os pagamentos recebidos, gravado com o evento (nunca recalculado): valor original
+   * devolvido, acréscimo devolvido à cliente e tarifa não recuperada da adquirente, por pagamento. Ausente/vazio em
+   * eventos anteriores ou sem valor recebido a devolver.
+   */
+  estornos?: EstornoPagamento[];
+}
+
+/** Item 4 — estorno de UM pagamento num evento de cancelamento/devolução. */
+export interface EstornoPagamento {
+  pagamentoId: string;
+  forma: string;
+  adquirenteId: string | null;
+  adquirenteNome: string | null;
+  modalidade: string | null;
+  bandeira: string | null;
+  valorOriginalDevolvido: number;
+  acrescimoDevolvido: number;
+  valorDevolvidoCliente: number;
+  tarifaNaoRecuperada: number;
+  /** Regra aprovada: a adquirente não devolve a tarifa — 0. */
+  tarifaRecuperada: number;
 }
 
 export type SituacaoEfeitosPosteriores = "pendentes" | "concluidos" | "nao_rastreados";
@@ -305,6 +343,10 @@ export interface BaixaParcelaPayload {
   formaPagamento: FormaRecebimento;
   adquirenteId?: string;
   parcelas?: number;
+  /** Item 4 — só cartões. */
+  bandeira?: Bandeira;
+  /** Item 4 — crédito acima de 3x: o total com acréscimo confirmado (da prévia). */
+  valorCobradoConfirmado?: number;
   /**
    * Correção D2 — o SALDO da parcela exibido na tela (confirmação defensiva): o backend recusa se o saldo atual for
    * diferente, em vez de cobrar um valor que a operadora não viu.
@@ -330,8 +372,12 @@ export interface RegistrarRecebimentoPayload {
   /** Só nos cartões: crédito = parcelas configuradas na adquirente; débito = 1. */
   parcelas?: number;
   observacao?: string;
-  /** Obrigatório nos cartões; proibido em DINHEIRO e PIX. */
+  /** Obrigatório nos cartões; opcional no PIX (Item 4); proibido em DINHEIRO. */
   adquirenteId?: string;
+  /** Item 4 — só cartões. */
+  bandeira?: Bandeira;
+  /** Item 4 — crédito acima de 3x: o total com acréscimo confirmado (da prévia). */
+  valorCobradoConfirmado?: number;
   /**
    * Uma por OPERAÇÃO (Fase 2, `utils/operacao-pendente.ts`), reusada em toda nova tentativa, para o backend deduplicar retries.
    * Obrigatória no backend real (`RegistrarRecebimentoDto.idempotencyKey`, `@IsNotEmpty()`).
@@ -356,4 +402,24 @@ export interface CancelamentoPayload {
    * e concluir o que faltou, em vez de rejeitar com "venda já cancelada" ou registrar uma segunda devolução.
    */
   idempotencyKey?: string;
+}
+
+/** Item 4 — `POST /vendas/pagamentos/previa` (ADMIN): mesmo cálculo da confirmação, com a tarifa completa. */
+export interface PreviaPagamentoPayload {
+  forma: FormaRecebimento;
+  valor: number;
+  adquirenteId?: string;
+  bandeira?: Bandeira;
+  parcelas?: number;
+}
+
+export interface PreviaPagamento {
+  forma: FormaRecebimento;
+  parcelas: number;
+  adquirenteId: string | null;
+  valorOriginal: number;
+  acrescimo: number;
+  valorCobrado: number;
+  responsavel: "LOJA" | "CLIENTE" | null;
+  tarifa: TarifaAplicada | null;
 }

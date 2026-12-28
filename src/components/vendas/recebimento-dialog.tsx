@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Dialog,
   DialogContent,
@@ -21,10 +22,14 @@ import {
 import { CodigoBadge } from "@/components/common/codigo-badge";
 import { AvisoOperacaoPendente } from "@/components/common/aviso-operacao-pendente";
 import { useAdquirentes } from "@/hooks/use-adquirentes";
+import { vendasApi } from "@/services/api/vendas.api";
+import { mensagemDeErro } from "@/services/api/client";
 import { formatarMoeda } from "@/utils/format";
 import {
   FORMAS_RECEBIMENTO,
+  aceitaAdquirente,
   adquirentesParaCartao,
+  adquirentesParaPix,
   camposDaForma,
   ehFormaRecebimento,
   exigeAdquirente,
@@ -32,8 +37,11 @@ import {
   rotuloForma,
   type EscolhaFormaRecebimento,
   type FormaRecebimento,
+  type OpcaoAdquirente,
 } from "@/utils/forma-pagamento";
+import { ROTULO_BANDEIRA, ROTULO_RESPONSAVEL } from "@/utils/tarifas";
 import type { OperacaoPendente } from "@/utils/operacao-pendente";
+import type { Bandeira } from "@/types/adquirente";
 import type { ParcelaVenda, VendaDetalhe } from "@/types/venda";
 
 /** O que o operador confirma. A `idempotencyKey` da operação é anexada pela página. */
@@ -46,12 +54,24 @@ export interface DadosRecebimento {
   adquirenteId?: string;
   /** Só nos cartões (débito: 1; crédito: as parcelas configuradas na adquirente). */
   parcelas?: number;
+  /** Item 4 — só nos cartões. */
+  bandeira?: Bandeira;
+  /** Item 4 — crédito acima de 3x: o total com acréscimo mostrado na prévia e confirmado. */
+  valorCobradoConfirmado?: number;
 }
 
 /** Limite de listagem do backend (`GET /adquirentes`, `LIMITE_MAXIMO`). */
 const LIMITE_ADQUIRENTES = 100;
 
-const ESCOLHA_VAZIA: EscolhaFormaRecebimento = { forma: "", adquirenteId: "", parcelas: null };
+/** Item 4 — opção do PIX sem adquirente (isento); nunca vai no payload (o PIX segue sem dquirenteId). */
+const PIX_SEM_ADQUIRENTE = "__pix_sem_adquirente__";
+
+const ESCOLHA_VAZIA: EscolhaFormaRecebimento = {
+  forma: "",
+  adquirenteId: "",
+  parcelas: null,
+  bandeira: "",
+};
 
 /**
  * Recebimento posterior (Etapa 18.29) — valor livre contra o saldo pendente, distribuído pelo backend entre as
@@ -91,40 +111,71 @@ export function RecebimentoDialog({
   const [escolha, setEscolha] = useState<EscolhaFormaRecebimento>(ESCOLHA_VAZIA);
   const [valor, setValor] = useState("");
   const [observacao, setObservacao] = useState("");
+  const [acrescimoConfirmado, setAcrescimoConfirmado] = useState(false);
 
   const cartao = ehFormaRecebimento(escolha.forma) && exigeAdquirente(escolha.forma);
+  const pix = escolha.forma === "PIX";
   const adquirentes = useAdquirentes(
     { page: 1, limit: LIMITE_ADQUIRENTES },
-    { enabled: open && cartao },
+    { enabled: open && ehFormaRecebimento(escolha.forma) && aceitaAdquirente(escolha.forma) },
   );
-  const opcoesAdquirente =
+  const opcoesAdquirente: OpcaoAdquirente[] =
     cartao && ehFormaRecebimento(escolha.forma)
       ? adquirentesParaCartao(adquirentes.data?.adquirentes ?? [], escolha.forma)
-      : [];
+      : pix
+        ? adquirentesParaPix(adquirentes.data?.adquirentes ?? []).map((a) => ({
+            ...a,
+            parcelas: [1],
+            bandeiras: {},
+          }))
+        : [];
   const adquirenteEscolhida = opcoesAdquirente.find((opcao) => opcao.id === escolha.adquirenteId);
+  const parcelasEfetivas = escolha.forma === "CARTAO_DE_CREDITO" ? escolha.parcelas : 1;
+  const bandeirasDisponiveis: Bandeira[] =
+    cartao && adquirenteEscolhida && parcelasEfetivas !== null
+      ? (adquirenteEscolhida.bandeiras[parcelasEfetivas] ?? [])
+      : [];
+
+  // Item 4 — PIX com uma única adquirente ativa: já vem escolhida, mas o operador pode trocar por "Sem adquirente"
+  // (PIX isento, ex.: direto na conta da loja). Depois de uma escolha manual, nada é preenchido sozinho.
+  const [pixEscolhaManual, setPixEscolhaManual] = useState(false);
+  const unicaAdquirentePix = pix && opcoesAdquirente.length === 1 ? opcoesAdquirente[0]!.id : null;
+  useEffect(() => {
+    if (unicaAdquirentePix && !escolha.adquirenteId && !pixEscolhaManual) {
+      setEscolha((atual) => ({ ...atual, adquirenteId: unicaAdquirentePix }));
+    }
+  }, [unicaAdquirentePix, escolha.adquirenteId, pixEscolhaManual]);
 
   useEffect(() => {
     if (!open) return;
     setEscolha(ESCOLHA_VAZIA);
+    setPixEscolhaManual(false);
     // Correção D2 — a baixa de parcela cobra o SALDO da parcela (valor original − já recebido).
     setValor(String(parcela ? parcela.saldo : venda.valorPendente).replace(".", ","));
     setObservacao("");
+    setAcrescimoConfirmado(false);
   }, [open, parcela, venda.valorPendente]);
 
   function escolherForma(forma: string) {
     if (!ehFormaRecebimento(forma)) return;
-    // Trocar a forma descarta a adquirente/parcelas da anterior (débito e crédito usam tarifas diferentes).
-    setEscolha({ forma, adquirenteId: "", parcelas: null });
+    // Trocar a forma descarta a adquirente/parcelas/bandeira da anterior (débito e crédito usam tarifas diferentes).
+    setEscolha({ forma, adquirenteId: "", parcelas: null, bandeira: "" });
+    setPixEscolhaManual(false);
+    setAcrescimoConfirmado(false);
   }
 
-  function escolherAdquirente(id: string) {
+  function escolherAdquirente(valorEscolhido: string) {
+    if (pix) setPixEscolhaManual(true);
+    const id = valorEscolhido === PIX_SEM_ADQUIRENTE ? "" : valorEscolhido;
     const opcao = opcoesAdquirente.find((item) => item.id === id);
     // Uma única opção de parcelas (sempre no débito) já vem escolhida.
     setEscolha((atual) => ({
       ...atual,
       adquirenteId: id,
       parcelas: opcao?.parcelas.length === 1 ? opcao.parcelas[0]! : null,
+      bandeira: "",
     }));
+    setAcrescimoConfirmado(false);
   }
 
   const numero = parcela ? parcela.saldo : Number(valor.replace(",", "."));
@@ -136,7 +187,45 @@ export function RecebimentoDialog({
     numero > venda.valorPendente + 0.005 ||
     (parcela !== null && numero > parcela.saldo + 0.005);
   const pendenciaForma = pendenciaDaEscolha(escolha, opcoesAdquirente);
-  const invalido = pendenciaForma !== null || valorInvalido;
+
+  // Item 4 — prévia OFICIAL do backend (mesmo cálculo da confirmação) assim que a escolha está completa.
+  const previaHabilitada =
+    open &&
+    !pendente &&
+    pendenciaForma === null &&
+    !valorInvalido &&
+    ehFormaRecebimento(escolha.forma) &&
+    aceitaAdquirente(escolha.forma) &&
+    Boolean(escolha.adquirenteId);
+  const payloadPrevia = ehFormaRecebimento(escolha.forma)
+    ? {
+        forma: escolha.forma,
+        valor: Number(numero.toFixed(2)),
+        ...camposDaForma({ ...escolha, forma: escolha.forma }),
+      }
+    : null;
+  const previa = useQuery({
+    queryKey: ["vendas", "previa-pagamento", payloadPrevia],
+    queryFn: () => vendasApi.previaPagamento(payloadPrevia!),
+    enabled: previaHabilitada && payloadPrevia !== null,
+    retry: false,
+    staleTime: 0,
+  });
+  // Se o total mudar (ex.: tabela alterada → 409 da confirmação → nova prévia), a confirmação anterior deixa de valer.
+  const totalDaPrevia = previa.data?.valorCobrado;
+  useEffect(() => {
+    setAcrescimoConfirmado(false);
+  }, [totalDaPrevia]);
+  const acrescimo = previaHabilitada ? (previa.data?.acrescimo ?? 0) : 0;
+  const exigeConfirmacao = acrescimo > 0;
+  const aguardandoPrevia = previaHabilitada && (previa.isPending || previa.isFetching);
+  const invalido =
+    pendenciaForma !== null ||
+    valorInvalido ||
+    aguardandoPrevia ||
+    // A prévia que falha bloqueia só os cartões (o backend recusaria); o PIX nunca é bloqueado por ela.
+    (previaHabilitada && previa.isError && !pix) ||
+    (exigeConfirmacao && !acrescimoConfirmado);
   const novoSaldo = Math.max(
     0,
     Number((venda.valorPendente - (Number.isFinite(numero) ? numero : 0)).toFixed(2)),
@@ -151,6 +240,10 @@ export function RecebimentoDialog({
       valor: Number(numero.toFixed(2)),
       ...camposDaForma({ ...escolha, forma }),
       ...(observacaoLimpa ? { observacao: observacaoLimpa } : {}),
+      // Item 4 — o total com acréscimo que foi mostrado e confirmado (o backend recalcula e confere).
+      ...(exigeConfirmacao && previa.data
+        ? { valorCobradoConfirmado: previa.data.valorCobrado }
+        : {}),
     });
   }
 
@@ -261,19 +354,35 @@ export function RecebimentoDialog({
               </div>
             </div>
 
-            {cartao ? (
+            {cartao || (pix && opcoesAdquirente.length > 0) ? (
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="receb-adquirente">Adquirente *</Label>
-                  <Select value={escolha.adquirenteId} onValueChange={escolherAdquirente}>
+                  <Label htmlFor="receb-adquirente">
+                    {pix ? "Adquirente do PIX (opcional)" : "Adquirente *"}
+                  </Label>
+                  <Select
+                    value={
+                      pix && !escolha.adquirenteId && pixEscolhaManual
+                        ? PIX_SEM_ADQUIRENTE
+                        : escolha.adquirenteId
+                    }
+                    onValueChange={escolherAdquirente}
+                  >
                     <SelectTrigger id="receb-adquirente">
                       <SelectValue
                         placeholder={
-                          adquirentes.isPending ? "Carregando…" : "Selecione a adquirente"
+                          adquirentes.isPending
+                            ? "Carregando…"
+                            : pix
+                              ? "Sem adquirente (isento)"
+                              : "Selecione a adquirente"
                         }
                       />
                     </SelectTrigger>
                     <SelectContent>
+                      {pix ? (
+                        <SelectItem value={PIX_SEM_ADQUIRENTE}>Sem adquirente (isento)</SelectItem>
+                      ) : null}
                       {opcoesAdquirente.map((opcao) => (
                         <SelectItem key={opcao.id} value={opcao.id}>
                           {opcao.nome}
@@ -285,7 +394,7 @@ export function RecebimentoDialog({
                     <p className="text-xs text-destructive">
                       Não foi possível carregar as adquirentes. Feche e abra de novo.
                     </p>
-                  ) : !adquirentes.isPending && opcoesAdquirente.length === 0 ? (
+                  ) : cartao && !adquirentes.isPending && opcoesAdquirente.length === 0 ? (
                     <p className="text-xs text-destructive">
                       Nenhuma adquirente ativa tem tarifa para{" "}
                       {rotuloForma(escolha.forma).toLowerCase()}. Configure em Adquirentes.
@@ -297,9 +406,14 @@ export function RecebimentoDialog({
                     <Label htmlFor="receb-parcelas">Parcelas no cartão *</Label>
                     <Select
                       value={escolha.parcelas === null ? "" : String(escolha.parcelas)}
-                      onValueChange={(valorParcelas) =>
-                        setEscolha((atual) => ({ ...atual, parcelas: Number(valorParcelas) }))
-                      }
+                      onValueChange={(valorParcelas) => {
+                        setEscolha((atual) => ({
+                          ...atual,
+                          parcelas: Number(valorParcelas),
+                          bandeira: "",
+                        }));
+                        setAcrescimoConfirmado(false);
+                      }}
                       disabled={!adquirenteEscolhida}
                     >
                       <SelectTrigger id="receb-parcelas">
@@ -308,7 +422,31 @@ export function RecebimentoDialog({
                       <SelectContent>
                         {(adquirenteEscolhida?.parcelas ?? []).map((quantidade) => (
                           <SelectItem key={quantidade} value={String(quantidade)}>
-                            {quantidade}x
+                            {quantidade}x{quantidade > 3 ? " (com acréscimo ao cliente)" : ""}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ) : null}
+                {cartao ? (
+                  <div className="space-y-2">
+                    <Label htmlFor="receb-bandeira">Bandeira *</Label>
+                    <Select
+                      value={escolha.bandeira ?? ""}
+                      onValueChange={(valorBandeira) => {
+                        setEscolha((atual) => ({ ...atual, bandeira: valorBandeira as Bandeira }));
+                        setAcrescimoConfirmado(false);
+                      }}
+                      disabled={bandeirasDisponiveis.length === 0}
+                    >
+                      <SelectTrigger id="receb-bandeira">
+                        <SelectValue placeholder="Selecione a bandeira" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {bandeirasDisponiveis.map((bandeira) => (
+                          <SelectItem key={bandeira} value={bandeira}>
+                            {ROTULO_BANDEIRA[bandeira]}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -318,6 +456,77 @@ export function RecebimentoDialog({
               </div>
             ) : null}
 
+            {previaHabilitada ? (
+              <div
+                aria-live="polite"
+                data-testid="previa-pagamento"
+                className="space-y-2 rounded-lg border border-border/70 px-4 py-3 text-sm"
+              >
+                {previa.isError ? (
+                  <p role="alert" className="text-destructive">
+                    {mensagemDeErro(
+                      previa.error,
+                      "Não foi possível calcular a tarifa deste pagamento.",
+                    )}
+                  </p>
+                ) : !previa.data ? (
+                  <p className="text-muted-foreground">Calculando a tarifa…</p>
+                ) : (
+                  <>
+                    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+                      <dt className="text-muted-foreground">Valor original</dt>
+                      <dd className="text-right tabular-nums">
+                        {formatarMoeda(previa.data.valorOriginal)}
+                      </dd>
+                      {previa.data.acrescimo > 0 ? (
+                        <>
+                          <dt className="text-muted-foreground">Acréscimo do parcelamento</dt>
+                          <dd className="text-right tabular-nums">
+                            + {formatarMoeda(previa.data.acrescimo)}
+                          </dd>
+                          <dt className="font-medium">Total a cobrar do cliente</dt>
+                          <dd className="text-right font-semibold tabular-nums text-primary">
+                            {formatarMoeda(previa.data.valorCobrado)}
+                          </dd>
+                        </>
+                      ) : null}
+                      {previa.data.tarifa ? (
+                        <>
+                          <dt className="text-muted-foreground">Tarifa da adquirente</dt>
+                          <dd className="text-right tabular-nums">
+                            {formatarMoeda(previa.data.tarifa.valorTarifa)}
+                          </dd>
+                          <dt className="text-muted-foreground">Líquido estimado</dt>
+                          <dd className="text-right tabular-nums">
+                            {formatarMoeda(previa.data.tarifa.valorLiquido)}
+                          </dd>
+                        </>
+                      ) : null}
+                    </dl>
+                    {previa.data.responsavel ? (
+                      <p className="text-xs text-muted-foreground">
+                        {ROTULO_RESPONSAVEL[previa.data.responsavel]}.
+                      </p>
+                    ) : null}
+                    {exigeConfirmacao ? (
+                      <label className="flex items-start gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          id="receb-confirmar-acrescimo"
+                          className="mt-1"
+                          checked={acrescimoConfirmado}
+                          onChange={(evento) => setAcrescimoConfirmado(evento.target.checked)}
+                        />
+                        <span>
+                          O cliente pagou {formatarMoeda(previa.data.valorCobrado)} na maquininha
+                          (inclui o acréscimo do parcelamento).
+                        </span>
+                      </label>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            ) : null}
             {parcela ? null : (
               <div className="space-y-2">
                 <Label htmlFor="receb-observacao">Observação</Label>

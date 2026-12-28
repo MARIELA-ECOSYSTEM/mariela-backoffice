@@ -31,9 +31,14 @@ import {
   useRemoverAdquirente,
 } from "@/hooks/use-adquirentes";
 import { mensagemDeErro } from "@/services/api/client";
-import { LABEL_MODALIDADE_TARIFA } from "@/types/adquirente";
-import { formatarPercentual } from "@/utils/format";
 import type { Adquirente } from "@/types/adquirente";
+import {
+  celulasDaTabela,
+  pixDoFormulario,
+  pixParaFormulario,
+  resumoTarifas,
+  tabelaDasCelulas,
+} from "@/utils/tarifas";
 
 export const Route = createFileRoute("/_backoffice/adquirentes")({
   ssr: false,
@@ -56,18 +61,28 @@ export const Route = createFileRoute("/_backoffice/adquirentes")({
 
 const LIMITE_POR_PAGINA = 20;
 
-function ResumoTarifas({ tabelaTarifas }: { tabelaTarifas: Adquirente["tabelaTarifas"] }) {
-  if (tabelaTarifas.length === 0) {
-    return <span className="text-sm text-muted-foreground">Sem tarifas configuradas</span>;
-  }
+/** Item 4 — resumo da configuração (cartões por padrão/bandeiras e PIX), sem listar as dezenas de células. */
+function ResumoTarifas({ adquirente }: { adquirente: Adquirente }) {
+  const resumo = resumoTarifas(adquirente);
   return (
     <div className="flex flex-wrap gap-1.5">
-      {tabelaTarifas.map((tarifa) => (
-        <Badge key={tarifa.id} variant="outline" className="whitespace-nowrap">
-          {LABEL_MODALIDADE_TARIFA[tarifa.modalidade]} {tarifa.parcelas}x ·{" "}
-          {formatarPercentual(tarifa.percentual)}
+      {resumo.debito ? (
+        <Badge variant="outline" className="whitespace-nowrap">
+          {resumo.debito}
         </Badge>
-      ))}
+      ) : null}
+      {resumo.credito ? (
+        <Badge variant="outline" className="whitespace-nowrap">
+          {resumo.credito}
+        </Badge>
+      ) : null}
+      {!resumo.debito && !resumo.credito ? (
+        <span className="text-sm text-muted-foreground">Sem tarifas de cartão</span>
+      ) : null}
+      <Badge variant="outline" className="whitespace-nowrap">
+        {resumo.pix}
+      </Badge>
+      <span className="text-xs text-muted-foreground">Tabela v{adquirente.versaoTabela ?? 1}</span>
     </div>
   );
 }
@@ -108,11 +123,8 @@ function AdquirentesPage() {
             nome: emEdicao.nome,
             ativo: emEdicao.ativo,
             observacao: emEdicao.observacao ?? "",
-            tabelaTarifas: emEdicao.tabelaTarifas.map((tarifa) => ({
-              modalidade: tarifa.modalidade,
-              parcelas: tarifa.parcelas,
-              percentual: tarifa.percentual,
-            })),
+            celulas: celulasDaTabela(emEdicao.tabelaTarifas),
+            pix: pixParaFormulario(emEdicao.pix),
           }
         : ADQUIRENTE_VALORES_PADRAO,
     [emEdicao],
@@ -128,7 +140,8 @@ function AdquirentesPage() {
       nome: valores.nome,
       ativo: valores.ativo,
       observacao: valores.observacao || null,
-      tabelaTarifas: valores.tabelaTarifas,
+      tabelaTarifas: tabelaDasCelulas(valores.celulas),
+      pix: pixDoFormulario(valores.pix),
     };
     try {
       if (emEdicao) await atualizar.mutateAsync({ id: emEdicao.id, payload });
@@ -169,7 +182,7 @@ function AdquirentesPage() {
     <Page
       titulo="Adquirentes"
       breadcrumbs={[{ label: "Cadastros" }, { label: "Adquirentes" }]}
-      descricao="Adquirentes de cartão e a tabela de tarifas usada no recebimento de vendas no débito/crédito."
+      descricao="Adquirentes, tarifas de cartão por bandeira e parcelas e tarifa PIX usadas nos pagamentos das vendas."
       acoes={
         <Button onClick={abrirNova}>
           <Plus aria-hidden className="size-4" />
@@ -237,7 +250,7 @@ function AdquirentesPage() {
                     </div>
                   </TableCell>
                   <TableCell className="min-w-64 py-2">
-                    <ResumoTarifas tabelaTarifas={adquirente.tabelaTarifas} />
+                    <ResumoTarifas adquirente={adquirente} />
                   </TableCell>
                   <TableCell>
                     <AtivoBadge ativo={adquirente.ativo} />

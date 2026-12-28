@@ -17,6 +17,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useFocoMenuAcoes } from "@/hooks/use-foco-menu-acoes";
 import { Checkbox } from "@/components/ui/checkbox";
 import { IndicadorCor } from "@/components/common/indicador-cor";
 import {
@@ -177,6 +178,8 @@ export function ProdutoCard({
   // uma instância distinta da corrigida na Etapa 20.16 (aquela ficava na
   // página de detalhe do produto; este card é usado na listagem).
   const alternandoNovidadeRef = useRef(false);
+  // Ativar promoção e Excluir abrem diálogo: o menu não pode disputar o foco com ele (ver `useFocoMenuAcoes`).
+  const focoMenu = useFocoMenuAcoes();
   const desativandoPromocaoRef = useRef(false);
 
   async function alternarNovidade() {
@@ -266,18 +269,23 @@ export function ProdutoCard({
             <p className="truncate text-[0.74rem] text-muted-foreground">{produto.categoria}</p>
           </div>
 
-          <DropdownMenu>
+          <DropdownMenu onOpenChange={focoMenu.aoMudarAbertura}>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
                 size="icon"
+                ref={focoMenu.gatilhoRef}
                 className="-mr-1 -mt-1 size-7 shrink-0"
                 aria-label={`Ações de ${produto.nome}`}
               >
                 <MoreHorizontal aria-hidden className="size-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuContent
+              align="end"
+              className="w-56"
+              onCloseAutoFocus={focoMenu.aoFecharMenu}
+            >
               <DropdownMenuItem asChild>
                 <Link to="/produtos/$id" params={{ id: produto.id }}>
                   <Eye aria-hidden className="size-4" /> Visualizar
@@ -308,13 +316,17 @@ export function ProdutoCard({
                   <Percent aria-hidden className="size-4" /> Desativar promoção
                 </DropdownMenuItem>
               ) : (
-                <DropdownMenuItem onSelect={() => onPromocao(produto)}>
+                <DropdownMenuItem
+                  onSelect={focoMenu.escolher(() => onPromocao(produto))}
+                  onPointerLeave={focoMenu.naoDisputarFocoComDialogo}
+                >
                   <Percent aria-hidden className="size-4" /> Ativar promoção
                 </DropdownMenuItem>
               )}
               <DropdownMenuSeparator />
               <DropdownMenuItem
-                onSelect={() => onExcluir(produto)}
+                onSelect={focoMenu.escolher(() => onExcluir(produto))}
+                onPointerLeave={focoMenu.naoDisputarFocoComDialogo}
                 className="text-destructive focus:text-destructive"
               >
                 <Trash2 aria-hidden className="size-4" /> Excluir

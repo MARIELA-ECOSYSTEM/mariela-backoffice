@@ -1,4 +1,5 @@
 import { registerMock, type MockContext } from "./mock-transport";
+import { calcularTarifaMock, conferirConfirmacaoMock } from "./tarifas.mock";
 import {
   aplicarNaParcela,
   baixaDestaParcela,
@@ -51,6 +52,7 @@ import {
 import {
   STATUS_VENDA,
   type BaixaParcelaPayload,
+  type PreviaPagamentoPayload,
   type CancelamentoPayload,
   type ItemDevolvido,
   type RegistrarRecebimentoPayload,
@@ -65,18 +67,22 @@ function arredondar(valor: number): number {
 }
 
 /**
- * Fase 5.3 — espelho de `VendasService.validarPagamentoEstruturado` (backend, Fase 5.1): a forma é um código recebível
- * (FIADO recusado); DINHEIRO/PIX sem adquirente e em 1 parcela; cartões com adquirente ativa e tarifa para a modalidade e
- * as parcelas (débito: 1). Devolve o que o pagamento grava.
+ * Fase 5.3 / Item 4 — espelho de `VendasService.validarPagamentoEstruturado` (backend): a forma é um código recebível
+ * (FIADO recusado); dinheiro sem adquirente; PIX com adquirente opcional (tarifa PIX dela); cartões com adquirente ativa,
+ * bandeira e tarifa específica/padrão para as parcelas (débito: 1); crédito acima de 3x exige o total com acréscimo
+ * confirmado. Devolve o que o pagamento grava.
  */
 function validarFormaRecebida(
   dados: {
     forma: unknown;
     adquirenteId?: string | undefined;
     parcelas?: number | undefined;
+    bandeira?: string | undefined;
+    valorCobradoConfirmado?: number | undefined;
     valor: number;
   },
   campoForma: string,
+  conferirConfirmacao = true,
 ): {
   forma: FormaRecebimento;
   parcelas: number;
@@ -91,8 +97,25 @@ function validarFormaRecebida(
     throw ApiError.validation("Dados inválidos.", [{ field: campoForma, message }]);
   }
   const forma = dados.forma;
+  const valorBruto = arredondar(dados.valor);
+  const adquirenteAtiva = (id: string) => {
+    const adquirente = db.adquirentes.find((item) => item.id === id && item.excluidoEm === null);
+    if (!adquirente) throw ApiError.notFound("Adquirente não encontrada.");
+    if (!adquirente.ativo)
+      throw ApiError.validation("Dados inválidos.", [
+        { field: "pagamentos", message: "A adquirente informada está inativa." },
+      ]);
+    return adquirente;
+  };
   if (!exigeAdquirente(forma)) {
-    if (dados.adquirenteId)
+    if (dados.bandeira)
+      throw ApiError.validation("Dados inválidos.", [
+        {
+          field: "pagamentos",
+          message: `Bandeira não se aplica a pagamento em ${ROTULO_FORMA[forma]}.`,
+        },
+      ]);
+    if (dados.adquirenteId && forma !== "PIX")
       throw ApiError.validation("Dados inválidos.", [
         {
           field: "pagamentos",
@@ -106,6 +129,17 @@ function validarFormaRecebida(
           message: `Pagamento em ${ROTULO_FORMA[forma]} deve ser em 1 parcela.`,
         },
       ]);
+    if (conferirConfirmacao)
+      conferirConfirmacaoMock(undefined, dados.valorCobradoConfirmado, valorBruto);
+    if (forma === "PIX" && dados.adquirenteId) {
+      const adquirente = adquirenteAtiva(dados.adquirenteId);
+      return {
+        forma,
+        parcelas: 1,
+        adquirenteId: adquirente.id,
+        tarifaAplicada: calcularTarifaMock(adquirente, "pix", null, 1, valorBruto),
+      };
+    }
     return { forma, parcelas: 1 };
   }
   const modalidade = forma === "CARTAO_DE_DEBITO" ? "debito" : "credito";
@@ -125,40 +159,22 @@ function validarFormaRecebida(
     throw ApiError.validation("Dados inválidos.", [
       { field: "pagamentos", message: "Parcelamento no crédito deve ser informado." },
     ]);
-  const adquirente = db.adquirentes.find((item) => item.id === dados.adquirenteId);
-  if (!adquirente) throw ApiError.notFound("Adquirente não encontrada.");
-  if (!adquirente.ativo)
+  if (parcelas < 1 || parcelas > 12)
     throw ApiError.validation("Dados inválidos.", [
-      { field: "pagamentos", message: "A adquirente informada está inativa." },
+      { field: "pagamentos", message: "Parcelamento no crédito deve estar entre 1 e 12 parcelas." },
     ]);
-  const entradaTarifa = adquirente.tabelaTarifas.find(
-    (tarifa) => tarifa.modalidade === modalidade && tarifa.parcelas === parcelas,
-  );
-  if (!entradaTarifa) {
-    const rotulo = modalidade === "credito" ? `Crédito em ${parcelas}x` : "Pagamento no débito";
-    throw ApiError.validation("Dados inválidos.", [
-      { field: "pagamentos", message: `${rotulo} não está configurado para esta adquirente.` },
-    ]);
-  }
-  const valorBruto = arredondar(dados.valor);
-  const valorTarifa = arredondar((valorBruto * entradaTarifa.percentual) / 100);
-  return {
-    forma,
+  const adquirente = adquirenteAtiva(dados.adquirenteId);
+  const tarifaAplicada = calcularTarifaMock(
+    adquirente,
+    modalidade,
+    dados.bandeira ?? null,
     parcelas,
-    adquirenteId: adquirente.id,
-    tarifaAplicada: {
-      adquirenteId: adquirente.id,
-      adquirenteNome: adquirente.nome,
-      modalidade,
-      parcelas,
-      percentual: entradaTarifa.percentual,
-      valorBruto,
-      valorTarifa,
-      valorLiquido: arredondar(valorBruto - valorTarifa),
-    },
-  };
+    valorBruto,
+  );
+  if (conferirConfirmacao)
+    conferirConfirmacaoMock(tarifaAplicada, dados.valorCobradoConfirmado, valorBruto);
+  return { forma, parcelas, adquirenteId: adquirente.id, tarifaAplicada };
 }
-
 function encontrar(id: string): VendaDetalhe {
   const venda = db.vendasDetalhes.find((item) => item.id === id);
   if (!venda) throw ApiError.notFound("Venda não encontrada.");
@@ -368,6 +384,8 @@ export function registerVendasMocks(): void {
         forma: payload.formaPagamento,
         adquirenteId: payload.adquirenteId,
         parcelas: payload.parcelas,
+        bandeira: payload.bandeira,
+        valorCobradoConfirmado: payload.valorCobradoConfirmado,
         valor: saldo,
       },
       "formaPagamento",
@@ -415,6 +433,40 @@ export function registerVendasMocks(): void {
    * `VendasService.receberPagamento` do mariela-backend, incluindo a
    * deduplicação por `idempotencyKey`.
    */
+  /** Item 4 — prévia (mesmo cálculo da confirmação, sem exigir o total confirmado). Nada é gravado. */
+  registerMock("POST", "/vendas/pagamentos/previa", ({ body }) => {
+    const payload = (body ?? {}) as Partial<PreviaPagamentoPayload>;
+    const valor = arredondar(Number(payload.valor));
+    if (!Number.isFinite(valor) || valor <= 0)
+      throw ApiError.validation("Dados inválidos.", [
+        { field: "valor", message: "Valor do pagamento deve ser maior que zero." },
+      ]);
+    const recebida = validarFormaRecebida(
+      {
+        forma: payload.forma,
+        adquirenteId: payload.adquirenteId,
+        parcelas: payload.parcelas,
+        bandeira: payload.bandeira,
+        valor,
+      },
+      "forma",
+      false,
+    );
+    const tarifa = recebida.tarifaAplicada ?? null;
+    return {
+      data: {
+        forma: recebida.forma,
+        parcelas: recebida.parcelas,
+        adquirenteId: recebida.adquirenteId ?? null,
+        valorOriginal: valor,
+        acrescimo: tarifa?.acrescimo ?? 0,
+        valorCobrado: tarifa?.valorCobrado ?? valor,
+        responsavel: tarifa?.responsavel ?? null,
+        tarifa,
+      },
+    };
+  });
+
   registerMock("POST", "/vendas/:id/recebimentos", ({ params, body }) => {
     const venda = encontrar(params["id"]!);
     if (venda.status === "cancelada")
@@ -461,6 +513,8 @@ export function registerVendasMocks(): void {
         forma: payload.forma,
         adquirenteId: payload.adquirenteId,
         parcelas: payload.parcelas,
+        bandeira: payload.bandeira,
+        valorCobradoConfirmado: payload.valorCobradoConfirmado,
         valor,
       },
       "forma",
@@ -506,6 +560,12 @@ export function registerVendasMocks(): void {
    * Cancelamento/devolução — único caminho de correção de uma venda finalizada.
    * `integral` cancela a venda inteira; `parcial` devolve apenas os itens
    * informados e mantém a venda ativa.
+   *
+   * Item 4 — o mock NÃO simula a política de estorno do backend (`estornos[]`/`rateioRegistrado`: rateio por
+   * pagamento, acréscimo devolvido, tarifa não recuperada). O evento gravado aqui tem a forma de um evento sem rateio:
+   * o detalhe da venda não mostra o bloco de estornos e o relatório de tarifas do mock conta o acréscimo como retido.
+   * Mock só de desenvolvimento (bloqueado em produção); a política real é validada nos testes do backend e na UI de
+   * integração com respostas no formato do backend.
    */
   registerMock("POST", "/vendas/:id/cancelamento", (ctx) =>
     comFalhaSimuladaDeCancelamento(() => cancelarNoMock(ctx)),

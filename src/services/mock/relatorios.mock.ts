@@ -4,7 +4,8 @@ import { listarAquisicoesMock } from "./aquisicoes.mock";
 import { precoFinal } from "@/utils/produto";
 import { montarContasAReceber } from "@/utils/contas-a-receber";
 import type { QueryParams } from "@/types/api";
-import type { VendaDetalhe } from "@/types/venda";
+import type { TarifaAplicada, VendaDetalhe } from "@/types/venda";
+import { ROTULO_BANDEIRA } from "@/utils/tarifas";
 import type {
   ComposicaoEstoque,
   LinhaDesempenho,
@@ -13,6 +14,7 @@ import type {
   RelatorioAquisicoes,
   RelatorioEstoque,
   RelatorioProdutos,
+  RelatorioTarifas,
   RelatorioVendas,
   RelatorioVisaoGeral,
   ResultadoBruto,
@@ -331,6 +333,142 @@ export function registerRelatoriosMocks(): void {
       ),
       vendedores: [...vendedores.values()].sort((a, b) => b.receitaBruta - a.receitaBruta),
       resultado: resultadoBruto(vendas),
+    };
+    return { data };
+  });
+
+  /** Item 4 — tarifas dos pagamentos do período (snapshots), como `montarRelatorioTarifas` do backend. */
+  registerMock("GET", "/relatorios/tarifas", ({ query }) => {
+    const p = periodo(query);
+    type Acc = {
+      pagamentos: number;
+      o: number;
+      p: number;
+      t: number;
+      a: number;
+      l: number;
+      ab: number;
+      re: number;
+      od: number;
+      ad: number;
+      tr: number;
+      tn: number;
+    };
+    const vazio = (): Acc => ({
+      pagamentos: 0,
+      o: 0,
+      p: 0,
+      t: 0,
+      a: 0,
+      l: 0,
+      ab: 0,
+      re: 0,
+      od: 0,
+      ad: 0,
+      tr: 0,
+      tn: 0,
+    });
+    type Estornos = { od: number; ad: number; tr: number; tn: number };
+    const c = (v: number | null | undefined) => Math.round((v ?? 0) * 100);
+    const resumo = vazio();
+    const grupos = {
+      adq: new Map<string, { rotulo: string; acc: Acc }>(),
+      mod: new Map<string, { rotulo: string; acc: Acc }>(),
+      band: new Map<string, { rotulo: string; acc: Acc }>(),
+    };
+    const somar = (acc: Acc, t: TarifaAplicada, e: Estornos | undefined) => {
+      if (e) {
+        acc.od += e.od;
+        acc.ad += e.ad;
+        acc.tr += e.tr;
+        acc.tn += e.tn;
+      }
+      acc.pagamentos += 1;
+      acc.o += c(t.valorOriginal ?? t.valorBruto);
+      acc.p += c(t.valorBruto);
+      acc.t += c(t.valorTarifa);
+      acc.a += c(t.acrescimo);
+      acc.l += c(t.valorLiquido);
+      if (t.responsavel === "CLIENTE") acc.re += c(t.valorTarifa);
+      else acc.ab += c(t.valorTarifa);
+    };
+    const em = (mapa: Map<string, { rotulo: string; acc: Acc }>, chave: string, rotulo: string) => {
+      const item = mapa.get(chave) ?? { rotulo, acc: vazio() };
+      mapa.set(chave, item);
+      return item.acc;
+    };
+    const rotulosModalidade: Record<string, string> = {
+      debito: "Débito",
+      credito: "Crédito",
+      pix: "PIX",
+    };
+    // Item 4 — vendas canceladas também entram (a tarifa original não some); os estornos vêm dos eventos.
+    for (const venda of db.vendasDetalhes) {
+      const estornos = new Map<string, Estornos>();
+      for (const evento of venda.cancelamentos ?? []) {
+        for (const e of evento.estornos ?? []) {
+          const atual = estornos.get(e.pagamentoId) ?? { od: 0, ad: 0, tr: 0, tn: 0 };
+          estornos.set(e.pagamentoId, {
+            od: atual.od + c(e.valorOriginalDevolvido),
+            ad: atual.ad + c(e.acrescimoDevolvido),
+            tr: atual.tr + c(e.tarifaRecuperada),
+            tn: atual.tn + c(e.tarifaNaoRecuperada),
+          });
+        }
+      }
+      for (const pagamento of venda.pagamentos) {
+        const t = pagamento.tarifaAplicada;
+        const dia = pagamento.dataPagamento.slice(0, 10);
+        if (!t || dia < p.de || dia > p.ate) continue;
+        const e = estornos.get(pagamento.id);
+        somar(resumo, t, e);
+        somar(
+          em(
+            grupos.adq,
+            t.adquirenteId ?? "SEM_ADQUIRENTE",
+            t.adquirenteId ? (t.adquirenteNome ?? t.adquirenteId) : "Sem adquirente",
+          ),
+          t,
+          e,
+        );
+        somar(em(grupos.mod, t.modalidade, rotulosModalidade[t.modalidade] ?? t.modalidade), t, e);
+        if (t.modalidade !== "pix")
+          somar(
+            em(
+              grupos.band,
+              t.bandeira ?? "NAO_REGISTRADA",
+              t.bandeira ? ROTULO_BANDEIRA[t.bandeira] : "Não registrada",
+            ),
+            t,
+            e,
+          );
+      }
+    }
+    const totais = (acc: Acc) => ({
+      pagamentos: acc.pagamentos,
+      valorOriginal: acc.o / 100,
+      valorProcessado: acc.p / 100,
+      tarifas: acc.t / 100,
+      acrescimos: acc.a / 100,
+      liquidoEstimado: acc.l / 100,
+      tarifasAbsorvidas: acc.ab / 100,
+      tarifasRepassadas: acc.re / 100,
+      valorOriginalDevolvido: acc.od / 100,
+      acrescimosDevolvidos: acc.ad / 100,
+      acrescimosRetidos: (acc.a - acc.ad) / 100,
+      tarifasRecuperadas: acc.tr / 100,
+      tarifasNaoRecuperadas: acc.tn / 100,
+    });
+    const linhas = (mapa: Map<string, { rotulo: string; acc: Acc }>) =>
+      [...mapa.entries()]
+        .map(([chave, { rotulo, acc }]) => ({ chave, rotulo, ...totais(acc) }))
+        .sort((a, b) => b.valorProcessado - a.valorProcessado);
+    const data: RelatorioTarifas = {
+      periodo: p,
+      resumo: totais(resumo),
+      porAdquirente: linhas(grupos.adq),
+      porModalidade: linhas(grupos.mod),
+      porBandeira: linhas(grupos.band),
     };
     return { data };
   });

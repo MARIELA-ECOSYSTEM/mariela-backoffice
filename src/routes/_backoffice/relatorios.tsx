@@ -20,14 +20,15 @@ import {
   useRelatorioAquisicoes,
   useRelatorioEstoque,
   useRelatorioProdutos,
+  useRelatorioTarifas,
   useRelatorioVendas,
   useRelatorioVisaoGeral,
 } from "@/hooks/use-relatorios";
 import type { PeriodoConsulta } from "@/services/api/relatorios.api";
-import type { ResultadoBruto, ValoresEstoque } from "@/types/relatorio";
+import type { LinhaRelatorioTarifas, ResultadoBruto, ValoresEstoque } from "@/types/relatorio";
 import { formatarData, formatarMoeda, formatarPercentual } from "@/utils/format";
 
-const ABAS = ["visao-geral", "aquisicoes", "estoque", "vendas", "produtos"] as const;
+const ABAS = ["visao-geral", "aquisicoes", "estoque", "vendas", "produtos", "tarifas"] as const;
 type Aba = (typeof ABAS)[number];
 
 export const Route = createFileRoute("/_backoffice/relatorios")({
@@ -457,6 +458,129 @@ function Produtos({ periodo }: { periodo: PeriodoConsulta }) {
   );
 }
 
+/** Item 4 — tabela de uma dimensão do relatório de tarifas. */
+function TabelaTarifas({
+  titulo,
+  coluna,
+  linhas,
+}: {
+  titulo: string;
+  coluna: string;
+  linhas: LinhaRelatorioTarifas[];
+}) {
+  return (
+    <Card className="shadow-card">
+      <CardHeader>
+        <CardTitle className="font-display text-xl">{titulo}</CardTitle>
+      </CardHeader>
+      <CardContent className="overflow-x-auto">
+        {linhas.length === 0 ? (
+          <p className="text-sm text-muted-foreground">Nenhum pagamento com tarifa no período.</p>
+        ) : (
+          <table className="w-full text-sm" aria-label={titulo}>
+            <thead>
+              <tr className="text-left text-xs text-muted-foreground">
+                <th className="py-1 pr-3 font-medium">{coluna}</th>
+                <th className="py-1 pr-3 text-right font-medium">Pagamentos</th>
+                <th className="py-1 pr-3 text-right font-medium">Processado</th>
+                <th className="py-1 pr-3 text-right font-medium">Tarifas</th>
+                <th className="py-1 pr-3 text-right font-medium">Absorvidas</th>
+                <th className="py-1 pr-3 text-right font-medium">Repassadas</th>
+                <th className="py-1 pr-3 text-right font-medium">Devolvido</th>
+                <th className="py-1 pr-3 text-right font-medium">Acréscimo devolvido</th>
+                <th className="py-1 pr-3 text-right font-medium">Tarifa não recuperada</th>
+                <th className="py-1 text-right font-medium">Líquido estimado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {linhas.map((linha) => (
+                <tr key={linha.chave} className="border-t border-border tabular-nums">
+                  <td className="py-1.5 pr-3">{linha.rotulo}</td>
+                  <td className="py-1.5 pr-3 text-right">{linha.pagamentos}</td>
+                  <td className="py-1.5 pr-3 text-right">{formatarMoeda(linha.valorProcessado)}</td>
+                  <td className="py-1.5 pr-3 text-right">{formatarMoeda(linha.tarifas)}</td>
+                  <td className="py-1.5 pr-3 text-right">
+                    {formatarMoeda(linha.tarifasAbsorvidas)}
+                  </td>
+                  <td className="py-1.5 pr-3 text-right">
+                    {formatarMoeda(linha.tarifasRepassadas)}
+                  </td>
+                  <td className="py-1.5 pr-3 text-right">
+                    {formatarMoeda(linha.valorOriginalDevolvido)}
+                  </td>
+                  <td className="py-1.5 pr-3 text-right">
+                    {formatarMoeda(linha.acrescimosDevolvidos)}
+                  </td>
+                  <td className="py-1.5 pr-3 text-right">
+                    {formatarMoeda(linha.tarifasNaoRecuperadas)}
+                  </td>
+                  <td className="py-1.5 text-right">{formatarMoeda(linha.liquidoEstimado)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Item 4 — tarifas de adquirente do período, a partir dos snapshots (nunca da configuração atual). "Líquido estimado"
+ * nunca é o valor recebido da adquirente; nada aqui é lucro.
+ */
+function Tarifas({ periodo }: { periodo: PeriodoConsulta }) {
+  const q = useRelatorioTarifas(periodo);
+  return (
+    <Carregando {...q}>
+      {() => {
+        const d = q.data!;
+        return (
+          <div className="space-y-6">
+            <Grade>
+              <Indicador
+                rotulo="Valor processado"
+                valor={formatarMoeda(d.resumo.valorProcessado)}
+                detalhe={`${d.resumo.pagamentos} pagamentos · compras ${formatarMoeda(d.resumo.valorOriginal)}`}
+              />
+              <Indicador
+                rotulo="Total de tarifas"
+                valor={formatarMoeda(d.resumo.tarifas)}
+                detalhe={`Absorvidas pela loja ${formatarMoeda(d.resumo.tarifasAbsorvidas)}`}
+              />
+              <Indicador
+                rotulo="Repassadas aos clientes"
+                valor={formatarMoeda(d.resumo.tarifasRepassadas)}
+                detalhe={`Acréscimos cobrados ${formatarMoeda(d.resumo.acrescimos)} (crédito acima de 3x)`}
+              />
+              <Indicador
+                rotulo="Cancelamentos e devoluções"
+                valor={formatarMoeda(d.resumo.valorOriginalDevolvido)}
+                detalhe={`Acréscimos devolvidos ${formatarMoeda(d.resumo.acrescimosDevolvidos)} · retidos ${formatarMoeda(d.resumo.acrescimosRetidos)}`}
+              />
+              <Indicador
+                rotulo="Tarifa não recuperada"
+                valor={formatarMoeda(d.resumo.tarifasNaoRecuperadas)}
+                detalhe="Tarifa da parte devolvida: a adquirente não devolve a tarifa (custo da loja)"
+              />
+              <Indicador
+                rotulo="Líquido estimado"
+                valor={formatarMoeda(d.resumo.liquidoEstimado)}
+                detalhe="Estimativa pela tarifa configurada — não é o valor recebido"
+              />
+            </Grade>
+            <TabelaTarifas titulo="Por adquirente" coluna="Adquirente" linhas={d.porAdquirente} />
+            <div className="grid gap-5 xl:grid-cols-2">
+              <TabelaTarifas titulo="Por modalidade" coluna="Modalidade" linhas={d.porModalidade} />
+              <TabelaTarifas titulo="Por bandeira" coluna="Bandeira" linhas={d.porBandeira} />
+            </div>
+          </div>
+        );
+      }}
+    </Carregando>
+  );
+}
+
 /**
  * Aquisições (spec v3, seção 15.2) — Relatórios por aba. Período comum (padrão: mês corrente). Nunca confundir receita
  * realizada com potencial, custo real com estimado, nem apresentar lucro líquido.
@@ -473,7 +597,7 @@ function RelatoriosPage() {
     <Page
       titulo="Relatórios"
       breadcrumbs={[{ label: "Gestão" }, { label: "Relatórios" }]}
-      descricao="Aquisições, estoque, vendas e produtos. O período vale para todas as abas, exceto Estoque (sempre o atual)."
+      descricao="Aquisições, estoque, vendas, produtos e tarifas de adquirente. O período vale para todas as abas, exceto Estoque (sempre o atual)."
       acoes={
         <div className="flex flex-wrap items-end gap-2">
           <div className="space-y-1">
@@ -513,6 +637,7 @@ function RelatoriosPage() {
           <TabsTrigger value="estoque">Estoque</TabsTrigger>
           <TabsTrigger value="vendas">Vendas</TabsTrigger>
           <TabsTrigger value="produtos">Produtos</TabsTrigger>
+          <TabsTrigger value="tarifas">Tarifas</TabsTrigger>
         </TabsList>
         <TabsContent value="visao-geral" className="pt-4">
           {atual === "visao-geral" ? <VisaoGeral periodo={periodo} /> : null}
@@ -528,6 +653,9 @@ function RelatoriosPage() {
         </TabsContent>
         <TabsContent value="produtos" className="pt-4">
           {atual === "produtos" ? <Produtos periodo={periodo} /> : null}
+        </TabsContent>
+        <TabsContent value="tarifas" className="pt-4">
+          {atual === "tarifas" ? <Tarifas periodo={periodo} /> : null}
         </TabsContent>
       </Tabs>
     </Page>

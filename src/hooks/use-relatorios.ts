@@ -51,6 +51,15 @@ export function useRelatorioProdutos(periodo: PeriodoConsulta, ativo = true) {
   });
 }
 
+export function useRelatorioTarifas(periodo: PeriodoConsulta, ativo = true) {
+  return useQuery({
+    queryKey: relatoriosKeys.aba("tarifas", periodo),
+    queryFn: () => relatoriosApi.tarifas(periodo),
+    staleTime: STALE,
+    enabled: ativo,
+  });
+}
+
 /** Fase 8.6 (C-13) — sem `staleTime`: o saldo muda a cada baixa ou recebimento. */
 export function useContasAReceber() {
   return useQuery({

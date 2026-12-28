@@ -8,7 +8,9 @@ import type {
   ModalidadeTarifa,
   TarifaConfig,
   TarifaConfigPayload,
+  TarifaPix,
 } from "@/types/adquirente";
+import { BANDEIRAS } from "@/utils/tarifas";
 
 function arredondar(valor: number): number {
   return Number(valor.toFixed(2));
@@ -35,36 +37,87 @@ function garantirNomeDisponivel(nomeNormalizado: string, ignorarId?: string): vo
   if (existente) throw ApiError.conflict("Já existe uma adquirente cadastrada com este nome.");
 }
 
+const invalido = (field: string, message: string) =>
+  ApiError.validation("Dados inválidos.", [{ field, message }]);
+
 /**
- * Mesmas regras de `AdquirentesService.validarTabelaTarifas` no backend real:
- * débito só aceita 1 parcela, e nenhuma combinação (modalidade, parcelas)
- * pode se repetir na mesma tabela.
+ * Mesmas regras de `AdquirentesService.validarTabelaTarifas` no backend real (Item 4): débito só 1x; crédito 1x–12x;
+ * percentual 0–100; nenhuma combinação (modalidade, bandeira, parcelas) — inclusive a padrão — se repete.
  */
 function validarTabelaTarifas(tarifas: TarifaConfigPayload[]): TarifaConfig[] {
   const vistos = new Set<string>();
   for (const tarifa of tarifas) {
-    if (tarifa.modalidade === "debito" && tarifa.parcelas !== 1) {
-      throw ApiError.validation("Dados inválidos.", [
-        { field: "tabelaTarifas", message: "Débito só pode ter 1 parcela." },
-      ]);
-    }
-    const chave = `${tarifa.modalidade}:${tarifa.parcelas}`;
+    if (tarifa.modalidade === "debito" && tarifa.parcelas !== 1)
+      throw invalido("tabelaTarifas", "Débito só pode ter 1 parcela.");
+    if (tarifa.parcelas < 1 || tarifa.parcelas > 12)
+      throw invalido("tabelaTarifas", "Crédito vai de 1x a 12x.");
+    if (tarifa.percentual < 0 || tarifa.percentual > 100)
+      throw invalido("tabelaTarifas", "Percentual não pode ser maior que 100%.");
+    if (tarifa.bandeira && !(BANDEIRAS as readonly string[]).includes(tarifa.bandeira))
+      throw invalido("tabelaTarifas", "Bandeira inválida.");
+    const chave = `${tarifa.modalidade}:${tarifa.bandeira ?? "PADRAO"}:${tarifa.parcelas}`;
     if (vistos.has(chave)) {
-      throw ApiError.validation("Dados inválidos.", [
-        {
-          field: "tabelaTarifas",
-          message: `Já existe uma tarifa para ${tarifa.modalidade === "credito" ? "crédito" : "débito"} em ${tarifa.parcelas}x.`,
-        },
-      ]);
+      throw invalido(
+        "tabelaTarifas",
+        `Já existe uma tarifa para ${tarifa.modalidade === "credito" ? "crédito" : "débito"} em ${tarifa.parcelas}x.`,
+      );
     }
     vistos.add(chave);
   }
   return tarifas.map((tarifa) => ({
     id: gerarId("tar"),
     modalidade: tarifa.modalidade as ModalidadeTarifa,
+    bandeira: tarifa.bandeira ?? null,
     parcelas: tarifa.parcelas,
     percentual: arredondar(tarifa.percentual),
   }));
+}
+
+/** Item 4 — exatamente um tipo de tarifa PIX; resíduo do outro tipo é recusado (como o backend). */
+function validarPix(pix: unknown): TarifaPix {
+  if (pix === undefined || pix === null)
+    return { tipo: "ISENTO", percentual: null, valorFixo: null };
+  const { tipo, percentual, valorFixo } = pix as {
+    tipo?: string;
+    percentual?: number | null;
+    valorFixo?: number | null;
+  };
+  const temPercentual = percentual !== undefined && percentual !== null;
+  const temFixo = valorFixo !== undefined && valorFixo !== null;
+  if (tipo === "ISENTO") {
+    if (temPercentual || temFixo)
+      throw invalido("pix", "PIX isento não aceita percentual nem valor fixo.");
+    return { tipo: "ISENTO", percentual: null, valorFixo: null };
+  }
+  if (tipo === "PERCENTUAL") {
+    if (temFixo)
+      throw invalido(
+        "pix",
+        "PIX percentual não aceita valor fixo: escolha percentual OU valor fixo.",
+      );
+    if (!temPercentual || percentual! < 0 || percentual! > 100)
+      throw invalido("pix", "Informe o percentual da tarifa PIX.");
+    return { tipo: "PERCENTUAL", percentual: percentual!, valorFixo: null };
+  }
+  if (tipo === "FIXO") {
+    if (temPercentual)
+      throw invalido(
+        "pix",
+        "PIX com valor fixo não aceita percentual: escolha percentual OU valor fixo.",
+      );
+    if (!temFixo || valorFixo! < 0) throw invalido("pix", "Informe o valor fixo da tarifa PIX.");
+    return { tipo: "FIXO", percentual: null, valorFixo: valorFixo! };
+  }
+  throw invalido("pix", "Tipo de tarifa PIX inválido.");
+}
+
+function canonica(tabela: readonly TarifaConfig[], pix: TarifaPix): string {
+  return JSON.stringify({
+    linhas: tabela
+      .map((t) => `${t.modalidade}|${t.bandeira ?? "PADRAO"}|${t.parcelas}|${t.percentual}`)
+      .sort(),
+    pix,
+  });
 }
 
 export function registerAdquirentesMocks(): void {
@@ -110,6 +163,9 @@ export function registerAdquirentesMocks(): void {
       ativo: payload.ativo ?? true,
       observacao: payload.observacao?.trim() || null,
       tabelaTarifas,
+      pix: validarPix(payload.pix),
+      versaoTabela: 1,
+      tabelaAtualizadaEm: agora(),
       excluidoEm: null,
       criadoEm: agora(),
       atualizadoEm: agora(),
@@ -134,8 +190,19 @@ export function registerAdquirentesMocks(): void {
     if (payload.ativo !== undefined) adquirente.ativo = payload.ativo;
     if (payload.observacao !== undefined)
       adquirente.observacao = payload.observacao?.trim() || null;
-    if (payload.tabelaTarifas !== undefined) {
-      adquirente.tabelaTarifas = validarTabelaTarifas(payload.tabelaTarifas);
+    if (payload.tabelaTarifas !== undefined || payload.pix !== undefined) {
+      const tabela =
+        payload.tabelaTarifas !== undefined
+          ? validarTabelaTarifas(payload.tabelaTarifas)
+          : adquirente.tabelaTarifas;
+      const pix = payload.pix !== undefined ? validarPix(payload.pix) : adquirente.pix;
+      // Item 4 — só uma mudança efetiva gera nova versão da tabela.
+      if (canonica(tabela, pix) !== canonica(adquirente.tabelaTarifas, adquirente.pix)) {
+        adquirente.tabelaTarifas = tabela;
+        adquirente.pix = pix;
+        adquirente.versaoTabela = (adquirente.versaoTabela ?? 1) + 1;
+        adquirente.tabelaAtualizadaEm = agora();
+      }
     }
     adquirente.atualizadoEm = agora();
 

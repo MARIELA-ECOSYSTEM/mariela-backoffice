@@ -143,13 +143,38 @@ function motivoDaRecusa(forma, corpo) {
     return "Forma de pagamento inválida. Use: DINHEIRO, PIX, CARTAO_DE_DEBITO, CARTAO_DE_CREDITO.";
   if ("modalidade" in corpo) return "property modalidade should not exist";
   const cartao = forma.startsWith("CARTAO_");
-  if (!cartao && corpo.adquirenteId)
+  // Item 4 — o PIX pode identificar a adquirente que recebeu; DINHEIRO nunca.
+  if (!cartao && forma !== "PIX" && corpo.adquirenteId)
     return `Adquirente não deve ser informado para pagamento em ${ROTULOS[forma]}.`;
+  if (forma === "PIX" && corpo.adquirenteId && corpo.adquirenteId !== ADQUIRENTE)
+    return "Adquirente não encontrada.";
+  if (!cartao && corpo.bandeira) return "Bandeira só pode ser informada em pagamento no cartão.";
   if (cartao && corpo.adquirenteId !== ADQUIRENTE)
     return "Adquirente é obrigatório para pagamento no cartão.";
-  if (forma === "CARTAO_DE_CREDITO" && ![1, 3].includes(corpo.parcelas))
+  if (cartao && corpo.bandeira && !BANDEIRAS_FALSAS.includes(corpo.bandeira))
+    return "Bandeira inválida.";
+  if (forma === "CARTAO_DE_CREDITO" && !(corpo.parcelas in PERCENTUAL_CREDITO))
     return `Crédito em ${corpo.parcelas}x não está configurado para esta adquirente.`;
   return null;
+}
+
+/** Item 4 — tabela da adquirente fictícia (padrão da modalidade, sem bandeira específica). */
+const BANDEIRAS_FALSAS = ["VISA", "MASTERCARD", "ELO", "HIPERCARD", "AMERICAN_EXPRESS"];
+const PERCENTUAL_CREDITO = { 1: 3, 3: 4.5, 6: 6 };
+
+/** Item 4 — gross-up como o backend: menor total T (centavos) com T − round_half_up(T·P/100) ≥ original. */
+function totalComRepasse(valor, percentual) {
+  const original = Math.round(valor * 100);
+  let total = original;
+  while (total - Math.floor((total * percentual) / 100 + 0.5) < original) total += 1;
+  return total / 100;
+}
+
+/** Item 4 — prévia/confirmação: o que o backend calcularia para a linha (`null` se não houver acréscimo). */
+function cobrancaDoCartao(forma, corpo) {
+  if (forma !== "CARTAO_DE_CREDITO" || !(corpo.parcelas > 3)) return null;
+  const valorCobrado = totalComRepasse(corpo.valor, PERCENTUAL_CREDITO[corpo.parcelas]);
+  return { valorCobrado, acrescimo: Number((valorCobrado - corpo.valor).toFixed(2)) };
 }
 
 /** Resumo calculado como o backend: saldo = todas as formas; dinheiro = abertura + movimentos em DINHEIRO. */
@@ -314,6 +339,8 @@ function criarBackend() {
    *   normal | gravar-e-abortar (rede) | gravar-e-502 | gravar-e-travar (timeout do cliente) | erro-400
    */
   const comportamentos = [];
+  /** Item 4 — corpos recebidos em POST /vendas/pagamentos/previa. */
+  const previas = [];
 
   function json(route, status, corpo) {
     return route.fulfill({ status, contentType: "application/json", body: JSON.stringify(corpo) });
@@ -420,7 +447,11 @@ function criarBackend() {
               { id: "t1", modalidade: "debito", parcelas: 1, percentual: 1.5 },
               { id: "t2", modalidade: "credito", parcelas: 1, percentual: 3 },
               { id: "t3", modalidade: "credito", parcelas: 3, percentual: 4.5 },
-            ],
+              { id: "t4", modalidade: "credito", parcelas: 6, percentual: 6 },
+            ].map((tarifa) => ({ ...tarifa, bandeira: null })),
+            pix: { tipo: "ISENTO", percentual: null, valorFixo: null },
+            versaoTabela: 1,
+            tabelaAtualizadaEm: null,
           },
         ],
         meta: { total: 1, page: 1, limit: 100, totalPages: 1 },
@@ -478,10 +509,41 @@ function criarBackend() {
     }
     if (metodo === "GET" && caminho === `/vendas/${VENDA}`)
       return json(route, 200, { data: venda });
+    // Item 4 — prévia oficial (mesmo cálculo da confirmação), sem gravar nada.
+    if (metodo === "POST" && caminho === "/vendas/pagamentos/previa") {
+      const c = corpo();
+      previas.push(c);
+      const motivo = motivoDaRecusa(c.forma, c);
+      if (motivo)
+        return json(route, 400, { statusCode: 400, code: "VALIDATION_ERROR", message: motivo });
+      const cobranca = cobrancaDoCartao(c.forma, c);
+      return json(route, 200, {
+        data: {
+          forma: c.forma,
+          parcelas: c.parcelas ?? 1,
+          adquirenteId: c.adquirenteId ?? null,
+          valorOriginal: c.valor,
+          acrescimo: cobranca?.acrescimo ?? 0,
+          valorCobrado: cobranca?.valorCobrado ?? c.valor,
+          responsavel: cobranca ? "CLIENTE" : c.adquirenteId ? "LOJA" : null,
+          tarifa: null,
+        },
+      });
+    }
     if (metodo === "POST" && caminho === `/vendas/${VENDA}/recebimentos`) {
       const c = corpo();
       const motivo = motivoDaRecusa(c.forma, c);
       if (motivo) return recusar(route, "recebimento", c, "forma", motivo);
+      // Item 4 — acima de 3x o total com acréscimo precisa ter sido mostrado e confirmado.
+      const cobranca = cobrancaDoCartao(c.forma, c);
+      if (cobranca && c.valorCobradoConfirmado !== cobranca.valorCobrado) {
+        posts.push({ tipo: "recebimento", corpo: c, recusado: true });
+        return json(route, 409, {
+          statusCode: 409,
+          code: "ACRESCIMO_NAO_CONFIRMADO",
+          message: "O total com acréscimo mudou. Confira a nova prévia e confirme de novo.",
+        });
+      }
       return operacao(
         route,
         "recebimento",
@@ -689,6 +751,7 @@ function criarBackend() {
     posts,
     gravados,
     comportamentos,
+    previas,
     naoPrevistas,
     pendencias,
     acoesPendencias,
@@ -1026,6 +1089,9 @@ describe("recebimentos", () => {
         s.backend.posts[0].corpo.idempotencyKey,
       );
       assert.equal(s.backend.gravados.baixa, 1);
+      // Item 4 — o PIX identifica a (única) adquirente ativa que recebeu.
+      assert.equal(s.backend.posts[0].corpo.adquirenteId, ADQUIRENTE);
+      assert.equal("bandeira" in s.backend.posts[0].corpo, false);
     } finally {
       await s.encerrar();
     }
@@ -1080,30 +1146,82 @@ describe("Fase 5.3 — formas de pagamento fechadas", () => {
       await s.escolher("#receb-adquirente", "Adquirente Fictícia");
       assert.equal(await confirmar.isDisabled(), true, "sem parcelas não envia");
       await s.escolher("#receb-parcelas", "3x");
+      assert.equal(await confirmar.isDisabled(), true, "sem bandeira não envia");
+      await s.escolher("#receb-bandeira", "Visa");
+      // Até 3x a loja absorve a tarifa: prévia sem acréscimo e sem confirmação.
+      await d.getByTestId("previa-pagamento").getByText("Valor original").waitFor();
+      assert.equal(await d.locator("#receb-confirmar-acrescimo").count(), 0);
       await confirmar.click();
       await s.pagina.getByText("Recebimento registrado.").waitFor();
       const corpo = s.backend.posts[0].corpo;
       assert.equal(corpo.forma, "CARTAO_DE_CREDITO");
       assert.equal(corpo.adquirenteId, ADQUIRENTE);
       assert.equal(corpo.parcelas, 3);
+      assert.equal(corpo.bandeira, "VISA");
       assert.equal(corpo.valor, 60);
       assert.equal("modalidade" in corpo, false);
+      assert.equal("valorCobradoConfirmado" in corpo, false);
     } finally {
       await s.encerrar();
     }
   });
 
-  test("débito: só a adquirente (1 parcela automática); DINHEIRO e PIX não mostram adquirente nem a enviam", async () => {
+  test("Item 4 — crédito em 6x: prévia oficial com acréscimo, confirmação obrigatória e total confirmado no corpo", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirVenda();
+      await s.pagina.getByRole("button", { name: "Receber pagamento" }).click();
+      const d = s.dialogo();
+      await d.locator("#receb-valor").fill("60");
+      await s.escolher("#receb-forma", "Cartão de crédito");
+      await s.escolher("#receb-adquirente", "Adquirente Fictícia");
+      await s.escolher("#receb-parcelas", "6x (com acréscimo ao cliente)");
+      await s.escolher("#receb-bandeira", "Mastercard");
+      const previa = d.getByTestId("previa-pagamento");
+      await previa.getByText("Acréscimo do parcelamento", { exact: true }).waitFor();
+      const texto = (await previa.innerText()).replace(/\s+/g, " ");
+      // 6% sobre 60,00: menor total com total − round(total × 6%) ≥ 60,00 → 63,83.
+      assert.match(texto, /Valor original R\$\s60,00/);
+      assert.match(texto, /Acréscimo do parcelamento \+ R\$\s3,83/);
+      assert.match(texto, /Total a cobrar do cliente R\$\s63,83/);
+      assert.doesNotMatch(texto, /%/, "o percentual não aparece para o operador");
+      const confirmar = d.getByRole("button", {
+        name: "Confirmar recebimento em Cartão de crédito",
+      });
+      assert.equal(await confirmar.isDisabled(), true, "sem marcar a confirmação não envia");
+      await d.locator("#receb-confirmar-acrescimo").check();
+      await confirmar.click();
+      await s.pagina.getByText("Recebimento registrado.").waitFor();
+      const corpo = s.backend.posts.at(-1).corpo;
+      assert.equal(corpo.valor, 60, "o valor da linha continua sendo o original");
+      assert.equal(corpo.valorCobradoConfirmado, 63.83);
+      assert.equal(corpo.bandeira, "MASTERCARD");
+      assert.equal(corpo.parcelas, 6);
+      const ultimaPrevia = s.backend.previas.at(-1);
+      assert.deepEqual(
+        { forma: ultimaPrevia.forma, valor: ultimaPrevia.valor, parcelas: ultimaPrevia.parcelas },
+        { forma: "CARTAO_DE_CREDITO", valor: 60, parcelas: 6 },
+      );
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("débito: adquirente e bandeira (1 parcela automática); PIX com a única adquirente já escolhida, sem parcelas nem bandeira", async () => {
     const s = await novaSessao();
     try {
       await s.abrirVenda();
       await s.pagina.getByRole("button", { name: "Dar baixa" }).first().click();
       const d = s.dialogo();
       await s.escolher("#receb-forma", "PIX");
-      assert.equal(await d.locator("#receb-adquirente").count(), 0);
+      // Item 4 — com uma única adquirente ativa, o PIX já vem com ela; sem parcelas nem bandeira.
+      await d.locator("#receb-adquirente").getByText("Adquirente Fictícia").waitFor();
+      assert.equal(await d.locator("#receb-parcelas").count(), 0);
+      assert.equal(await d.locator("#receb-bandeira").count(), 0);
       await s.escolher("#receb-forma", "Cartão de débito");
       assert.equal(await d.locator("#receb-parcelas").count(), 0);
       await s.escolher("#receb-adquirente", "Adquirente Fictícia");
+      await s.escolher("#receb-bandeira", "Elo");
       await d.getByRole("button", { name: "Confirmar recebimento em Cartão de débito" }).click();
       await s.pagina.getByText("Parcela baixada.").waitFor();
       const corpo = s.backend.posts[0].corpo;
@@ -1112,9 +1230,41 @@ describe("Fase 5.3 — formas de pagamento fechadas", () => {
           formaPagamento: corpo.formaPagamento,
           adquirenteId: corpo.adquirenteId,
           parcelas: corpo.parcelas,
+          bandeira: corpo.bandeira,
         },
-        { formaPagamento: "CARTAO_DE_DEBITO", adquirenteId: ADQUIRENTE, parcelas: 1 },
+        {
+          formaPagamento: "CARTAO_DE_DEBITO",
+          adquirenteId: ADQUIRENTE,
+          parcelas: 1,
+          bandeira: "ELO",
+        },
       );
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("Item 4 — PIX sem adquirente: com uma adquirente ativa ela vem escolhida, mas 'Sem adquirente (isento)' envia o PIX sem adquirenteId", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirVenda();
+      await s.pagina.getByRole("button", { name: "Dar baixa" }).first().click();
+      const d = s.dialogo();
+      await s.escolher("#receb-forma", "PIX");
+      await d.locator("#receb-adquirente").getByText("Adquirente Fictícia").waitFor();
+      assert.match(await d.locator('label[for="receb-adquirente"]').innerText(), /opcional/i);
+      await s.escolher("#receb-adquirente", "Sem adquirente (isento)");
+      // Escolha manual: nada é preenchido sozinho de novo.
+      await dormir(300);
+      assert.equal(
+        (await d.locator("#receb-adquirente").innerText()).trim(),
+        "Sem adquirente (isento)",
+      );
+      await d.getByRole("button", { name: "Confirmar recebimento em PIX" }).click();
+      await s.pagina.getByText("Parcela baixada.").waitFor();
+      const corpo = s.backend.posts.at(-1).corpo;
+      assert.equal(corpo.formaPagamento, "PIX");
+      assert.equal("adquirenteId" in corpo, false);
     } finally {
       await s.encerrar();
     }
@@ -1130,6 +1280,7 @@ describe("Fase 5.3 — formas de pagamento fechadas", () => {
       await s.escolher("#receb-forma", "Cartão de crédito");
       await s.escolher("#receb-adquirente", "Adquirente Fictícia");
       await s.escolher("#receb-parcelas", "1x");
+      await s.escolher("#receb-bandeira", "Visa");
       s.backend.comportamentos.push("erro-400");
       await d.getByRole("button", { name: "Confirmar recebimento em Cartão de crédito" }).click();
       await s.pagina.getByText("Recusado (fictício).").waitFor();
@@ -1137,6 +1288,7 @@ describe("Fase 5.3 — formas de pagamento fechadas", () => {
       assert.equal(await d.locator("#receb-valor").inputValue(), "40");
       assert.equal((await d.locator("#receb-forma").innerText()).trim(), "Cartão de crédito");
       assert.equal((await d.locator("#receb-parcelas").innerText()).trim(), "1x");
+      assert.equal((await d.locator("#receb-bandeira").innerText()).trim(), "Visa");
     } finally {
       await s.encerrar();
     }
@@ -1392,6 +1544,144 @@ describe("Fase 8.6 — pendências de vendas e fiado no caixa", () => {
         "filtro de vencidos",
       );
       assert.equal(await lista.getByRole("listitem", { name: "Cliente Em Dia" }).count(), 0);
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+// ─── Foco no menu do usuário (cabeçalho) → "Alterar minha senha" ──────────────────────────────────────────────────
+
+describe("menu do usuário: 'Alterar minha senha' não tem o foco disputado pelo menu", () => {
+  /** Registra toda saída de foco de DENTRO do diálogo para FORA dele (o menu roubando o foco). */
+  async function vigiarSaidasDeFoco(pagina) {
+    await pagina.evaluate(() => {
+      window.__saidasDeFoco = [];
+      const dentro = (el) => !!el?.closest?.('[role="dialog"],[role="alertdialog"]');
+      document.addEventListener(
+        "focusout",
+        (evento) => {
+          if (!dentro(evento.target) || (evento.relatedTarget && dentro(evento.relatedTarget)))
+            return;
+          window.__saidasDeFoco.push(
+            evento.relatedTarget
+              ? evento.relatedTarget.getAttribute("aria-label") ||
+                  evento.relatedTarget.getAttribute("role") ||
+                  "?"
+              : "BODY",
+          );
+        },
+        true,
+      );
+    });
+  }
+  const saidas = (s) => s.pagina.evaluate(() => window.__saidasDeFoco);
+  const focoDentroDoDialogo = (s) =>
+    s.pagina.evaluate(
+      () => !!document.activeElement?.closest('[role="dialog"],[role="alertdialog"]'),
+    );
+  const focoNoBotaoDoMenu = (s) =>
+    s.pagina.waitForFunction(
+      () => document.activeElement?.getAttribute("aria-label") === "Menu do usuário",
+    );
+
+  async function abrirAlterarSenhaPeloMouse(s) {
+    await s.pagina.getByRole("button", { name: "Menu do usuário" }).click();
+    await s.pagina.getByRole("menuitem", { name: "Alterar minha senha" }).click();
+    await s.dialogo().getByRole("heading", { name: "Alterar minha senha" }).waitFor();
+    await s.pagina.getByRole("menu").waitFor({ state: "detached" });
+  }
+
+  test("pelo mouse: foco no diálogo, digitação imediata na senha atual sem perda; Cancelar devolve o foco ao botão", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirCaixa();
+      await vigiarSaidasDeFoco(s.pagina);
+      await abrirAlterarSenhaPeloMouse(s);
+      assert.equal(await focoDentroDoDialogo(s), true);
+      assert.deepEqual(await saidas(s), [], "o menu não tira o foco do diálogo");
+      const atual = s.dialogo().locator("#senha-atual");
+      await atual.fill("");
+      await atual.pressSequentially("senha-atual-ficticia");
+      assert.equal(await atual.inputValue(), "senha-atual-ficticia", "nenhuma tecla perdida");
+      assert.deepEqual(await saidas(s), []);
+      await s.dialogo().getByRole("button", { name: "Cancelar" }).click();
+      await s.dialogo().waitFor({ state: "detached" });
+      await focoNoBotaoDoMenu(s);
+      assert.equal(s.backend.trocasDeSenha.length, 0, "cancelar não envia nada");
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("Esc fecha o diálogo e devolve o foco ao botão 'Menu do usuário'", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirCaixa();
+      await vigiarSaidasDeFoco(s.pagina);
+      await abrirAlterarSenhaPeloMouse(s);
+      assert.deepEqual(await saidas(s), []);
+      await s.pagina.keyboard.press("Escape");
+      await s.dialogo().waitFor({ state: "detached" });
+      await focoNoBotaoDoMenu(s);
+      assert.equal(s.backend.trocasDeSenha.length, 0);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("teclado: Enter abre o menu, setas chegam a 'Alterar minha senha', Enter abre o diálogo; Tab/Shift+Tab ficam nele; Esc devolve o foco", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirCaixa();
+      await vigiarSaidasDeFoco(s.pagina);
+      await s.pagina.getByRole("button", { name: "Menu do usuário" }).focus();
+      await s.pagina.keyboard.press("Enter");
+      await s.pagina.getByRole("menu").waitFor();
+      for (let i = 0; i < 4; i += 1) {
+        const atual = await s.pagina.evaluate(() => document.activeElement?.textContent?.trim());
+        if (atual === "Alterar minha senha") break;
+        await s.pagina.keyboard.press("ArrowDown");
+      }
+      assert.equal(
+        await s.pagina.evaluate(() => document.activeElement?.textContent?.trim()),
+        "Alterar minha senha",
+      );
+      await s.pagina.keyboard.press("Enter");
+      await s.dialogo().getByRole("heading", { name: "Alterar minha senha" }).waitFor();
+      await s.pagina.getByRole("menu").waitFor({ state: "detached" });
+      assert.equal(await focoDentroDoDialogo(s), true);
+      for (const tecla of [
+        "Tab",
+        "Tab",
+        "Tab",
+        "Shift+Tab",
+        "Shift+Tab",
+        "Shift+Tab",
+        "Shift+Tab",
+      ]) {
+        await s.pagina.keyboard.press(tecla);
+        assert.equal(await focoDentroDoDialogo(s), true, `foco preso no diálogo após ${tecla}`);
+      }
+      assert.deepEqual(await saidas(s), [], "o foco nunca saiu do diálogo enquanto aberto");
+      await s.pagina.keyboard.press("Escape");
+      await s.dialogo().waitFor({ state: "detached" });
+      await focoNoBotaoDoMenu(s);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("fechar o menu SEM escolher (Esc) mantém o padrão: o foco volta ao botão e nenhum diálogo abre", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrirCaixa();
+      await s.pagina.getByRole("button", { name: "Menu do usuário" }).click();
+      await s.pagina.getByRole("menuitem", { name: "Alterar minha senha" }).waitFor();
+      await s.pagina.keyboard.press("Escape");
+      await s.pagina.getByRole("menu").waitFor({ state: "detached" });
+      await focoNoBotaoDoMenu(s);
+      assert.equal(await s.dialogo().count(), 0);
     } finally {
       await s.encerrar();
     }

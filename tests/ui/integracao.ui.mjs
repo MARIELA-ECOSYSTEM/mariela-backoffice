@@ -436,6 +436,203 @@ function vendasIniciais() {
   ];
 }
 
+/**
+ * Item 4 — venda com SNAPSHOTS de tarifa (o backend grava; a tela só mostra): crédito 6x com repasse (Visa, tarifa
+ * específica 5%: 180,00 → 189,47), PIX com tarifa fixa de R$ 0,50 e um débito ANTERIOR ao Item 4 (sem bandeira,
+ * acréscimo nem responsável).
+ */
+function vendaComTarifas() {
+  return venda(8, {
+    valorFinal: 230,
+    pagamentos: [
+      pagamento("p8a", "CARTAO_DE_CREDITO", 180, {
+        parcelas: 6,
+        adquirenteId: ADQ_A,
+        tarifaAplicada: {
+          adquirenteId: ADQ_A,
+          adquirenteNome: "Adquirente Fictícia A",
+          modalidade: "credito",
+          bandeira: "VISA",
+          parcelas: 6,
+          origemConfiguracao: "ESPECIFICA",
+          tipoTarifa: "PERCENTUAL",
+          percentual: 5,
+          valorFixo: null,
+          valorOriginal: 180,
+          acrescimo: 9.47,
+          valorCobrado: 189.47,
+          valorBruto: 189.47,
+          valorTarifa: 9.47,
+          valorLiquido: 180,
+          responsavel: "CLIENTE",
+          versaoTabela: 3,
+        },
+      }),
+      pagamento("p8b", "PIX", 20, {
+        adquirenteId: ADQ_B,
+        tarifaAplicada: {
+          adquirenteId: ADQ_B,
+          adquirenteNome: "Adquirente Fictícia B",
+          modalidade: "pix",
+          bandeira: null,
+          parcelas: 1,
+          origemConfiguracao: "PIX",
+          tipoTarifa: "FIXO",
+          percentual: null,
+          valorFixo: 0.5,
+          valorOriginal: 20,
+          acrescimo: 0,
+          valorCobrado: 20,
+          valorBruto: 20,
+          valorTarifa: 0.5,
+          valorLiquido: 19.5,
+          responsavel: "LOJA",
+          versaoTabela: 1,
+        },
+      }),
+      pagamento("p8c", "CARTAO_DE_DEBITO", 30, {
+        adquirenteId: ADQ_B,
+        tarifaAplicada: {
+          adquirenteId: ADQ_B,
+          adquirenteNome: "Adquirente Fictícia B",
+          modalidade: "debito",
+          parcelas: 1,
+          percentual: 1.5,
+          valorBruto: 30,
+          valorTarifa: 0.45,
+          valorLiquido: 29.55,
+        },
+      }),
+    ],
+  });
+}
+
+/**
+ * Item 4 — venda com PIX SEM adquirente (snapshot isento) + crédito 6x, observação da venda e uma devolução parcial
+ * rateada entre as duas formas (acréscimo devolvido e tarifa não recuperada gravados no evento).
+ */
+function vendaComEstornos() {
+  const v = venda(9, {
+    valorFinal: 100,
+    pagamentos: [
+      pagamento("p9a", "PIX", 40, {
+        tarifaAplicada: {
+          adquirenteId: null,
+          adquirenteNome: null,
+          modalidade: "pix",
+          bandeira: null,
+          parcelas: 1,
+          origemConfiguracao: "SEM_ADQUIRENTE",
+          tipoTarifa: "ISENTO",
+          percentual: null,
+          valorFixo: null,
+          valorOriginal: 40,
+          acrescimo: 0,
+          valorCobrado: 40,
+          valorBruto: 40,
+          valorTarifa: 0,
+          valorLiquido: 40,
+          responsavel: "LOJA",
+          versaoTabela: null,
+        },
+      }),
+      pagamento("p9b", "CARTAO_DE_CREDITO", 60, { parcelas: 6, adquirenteId: ADQ_A }),
+    ],
+  });
+  v.observacao = "PIX recebido em conta CNPJ Nubank.";
+  v.valorDevolvido = 50;
+  v.cancelamentos = [
+    {
+      id: "cancel-9",
+      tipo: "parcial",
+      motivo: "Troca de tamanho",
+      dataHora: AGORA,
+      autor: "Backoffice",
+      valorDevolvido: 50,
+      itens: [],
+      idempotencyKey: "chave-9",
+      efeitosPosteriores: "concluidos",
+      estornos: [
+        {
+          pagamentoId: "p9a",
+          forma: "PIX",
+          adquirenteId: null,
+          adquirenteNome: null,
+          modalidade: "pix",
+          bandeira: null,
+          valorOriginalDevolvido: 20,
+          acrescimoDevolvido: 0,
+          valorDevolvidoCliente: 20,
+          tarifaNaoRecuperada: 0,
+          tarifaRecuperada: 0,
+        },
+        {
+          pagamentoId: "p9b",
+          forma: "CARTAO_DE_CREDITO",
+          adquirenteId: ADQ_A,
+          adquirenteNome: "Adquirente Fictícia A",
+          modalidade: "credito",
+          bandeira: "VISA",
+          valorOriginalDevolvido: 30,
+          acrescimoDevolvido: 1.58,
+          valorDevolvidoCliente: 31.58,
+          tarifaNaoRecuperada: 1.58,
+          tarifaRecuperada: 0,
+        },
+      ],
+    },
+  ];
+  return v;
+}
+
+/** Item 4 — resposta pronta de `GET /relatorios/tarifas` (os snapshots da `vendaComTarifas`). */
+function relatorioTarifas() {
+  const linha = (chave, rotulo, t) => ({ chave, rotulo, ...t });
+  const totais = (
+    pagamentos,
+    valorOriginal,
+    valorProcessado,
+    tarifas,
+    acrescimos,
+    absorvidas,
+    devolvido = 0,
+    acrescimoDevolvido = 0,
+    naoRecuperada = 0,
+  ) => ({
+    pagamentos,
+    valorOriginal,
+    valorProcessado,
+    tarifas,
+    acrescimos,
+    liquidoEstimado: Math.round((valorProcessado - tarifas) * 100) / 100,
+    tarifasAbsorvidas: absorvidas,
+    tarifasRepassadas: Math.round((tarifas - absorvidas) * 100) / 100,
+    // Item 4 — devolução parcial do crédito 6x (metade): acréscimo devolvido e tarifa não recuperada.
+    valorOriginalDevolvido: devolvido,
+    acrescimosDevolvidos: acrescimoDevolvido,
+    acrescimosRetidos: Math.round((acrescimos - acrescimoDevolvido) * 100) / 100,
+    tarifasRecuperadas: 0,
+    tarifasNaoRecuperadas: naoRecuperada,
+  });
+  return {
+    periodo: { de: "2026-12-01", ate: "2026-12-31" },
+    resumo: totais(3, 230, 239.47, 10.42, 9.47, 0.95, 90, 4.74, 4.74),
+    porAdquirente: [
+      linha(ADQ_A, "Adquirente Fictícia A", totais(1, 180, 189.47, 9.47, 9.47, 0, 90, 4.74, 4.74)),
+      linha(ADQ_B, "Adquirente Fictícia B", totais(2, 50, 50, 0.95, 0, 0.95)),
+    ],
+    porModalidade: [
+      linha("credito", "Crédito", totais(1, 180, 189.47, 9.47, 9.47, 0)),
+      linha("debito", "Débito", totais(1, 30, 30, 0.45, 0, 0.45)),
+      linha("pix", "PIX", totais(1, 20, 20, 0.5, 0, 0.5)),
+    ],
+    porBandeira: [
+      linha("VISA", "Visa", totais(1, 180, 189.47, 9.47, 9.47, 0)),
+      linha("NAO_REGISTRADA", "Não registrada", totais(1, 30, 30, 0.45, 0, 0.45)),
+    ],
+  };
+}
+
 function caixaComResumo() {
   return {
     id: CAIXA,
@@ -768,6 +965,12 @@ function criarBackend() {
           });
     }
 
+    // Item 4 — relatório de tarifas: resposta pronta (o cálculo tem teste próprio no backend); guarda a consulta.
+    if (metodo === "GET" && caminho === "/relatorios/tarifas") {
+      consultasTarifas.push(Object.fromEntries(url.searchParams));
+      return json(route, 200, { data: relatorioTarifas() });
+    }
+
     // Caixa (F-11)
     if (metodo === "GET" && caminho === "/caixas")
       return json(route, 200, { data: [caixaComResumo()] });
@@ -862,9 +1065,12 @@ function criarBackend() {
     });
   }
   const consultasVendas = [];
+  const consultasTarifas = [];
 
   return {
     consultasVendas,
+    consultasTarifas,
+    vendas,
     adquirentes,
     fornecedores,
     vendedores,
@@ -2004,6 +2210,491 @@ describe("Item 2 — Instagram no produto: cadastro, edição, listagem e cadast
         0,
         "nada é gravado na aquisição antes de o item ser salvo",
       );
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+// ─── Item 4: tarifas por adquirente × modalidade × bandeira × parcelas, PIX e repasse ─────────────────────────────────
+
+describe("Item 4 — tarifas: grade da adquirente, PIX, detalhe da venda e relatório", () => {
+  const celula = (dialogo, linha, modalidade, n) =>
+    dialogo.getByLabel(`${linha} ${modalidade} ${n}x (%)`, { exact: true });
+
+  test("grade: padrão herdada, tarifa específica, copiar padrão, débito e PIX percentual — o PATCH leva a tabela e o PIX", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/adquirentes", "Adquirente Fictícia A");
+      const linhaA = s.pagina.getByRole("row", { name: /Adquirente Fictícia A/ });
+      assert.match(await linhaA.innerText(), /PIX: isento/i, "sem configuração PIX = isento");
+      await linhaA.getByRole("button", { name: "Editar adquirente" }).click();
+      const d = s.dialogo();
+      await d.getByText("Editar adquirente").waitFor();
+
+      // Crédito (aba inicial): a padrão 1x = 3% gravada aparece; Visa 1x herda (valor apagado no placeholder).
+      const PADRAO = "Padrão (todas as bandeiras)";
+      assert.equal(await celula(d, PADRAO, "crédito", 1).inputValue(), "3");
+      assert.equal(await celula(d, "Visa", "crédito", 1).inputValue(), "");
+      assert.equal(await celula(d, "Visa", "crédito", 1).getAttribute("placeholder"), "3");
+
+      await celula(d, PADRAO, "crédito", 6).fill("5,99");
+      await celula(d, "Visa", "crédito", 6).fill("6,49");
+      assert.equal(await celula(d, "Mastercard", "crédito", 6).getAttribute("placeholder"), "5,99");
+      await d.getByRole("button", { name: "Copiar a tarifa padrão para Elo" }).click();
+      assert.equal(await celula(d, "Elo", "crédito", 1).inputValue(), "3");
+      assert.equal(await celula(d, "Elo", "crédito", 6).inputValue(), "5,99");
+
+      // Valor inválido bloqueia o envio (0 a 100%).
+      await celula(d, "Hipercard", "crédito", 2).fill("101");
+      await d.getByRole("button", { name: "Salvar" }).click();
+      await d.getByText(/Uma célula tem valor inválido/).waitFor();
+      assert.equal(s.backend.escritas.length, 0, "célula inválida não envia");
+      await celula(d, "Hipercard", "crédito", 2).fill("");
+
+      // Débito: só 1x.
+      await d.getByRole("tab", { name: "Débito" }).click();
+      assert.equal(
+        await d.getByRole("table", { name: "Tarifas de débito" }).locator("thead th").count(),
+        3,
+      );
+      await celula(d, PADRAO, "débito", 1).fill("1,2");
+
+      // PIX: um único tipo.
+      await d.locator("#pix-PERCENTUAL").click();
+      await d.locator("#pix-percentual").fill("0,99");
+
+      await d.getByRole("button", { name: "Salvar" }).click();
+      await s.pagina.getByText("Adquirente atualizada.").waitFor();
+      const [patch, ...outras] = s.backend.escritas;
+      assert.equal(outras.length, 0);
+      assert.equal(patch.metodo, "PATCH");
+      assert.deepEqual(patch.corpo.tabelaTarifas, [
+        { modalidade: "debito", bandeira: null, parcelas: 1, percentual: 1.2 },
+        { modalidade: "credito", bandeira: null, parcelas: 1, percentual: 3 },
+        { modalidade: "credito", bandeira: null, parcelas: 6, percentual: 5.99 },
+        { modalidade: "credito", bandeira: "VISA", parcelas: 6, percentual: 6.49 },
+        { modalidade: "credito", bandeira: "ELO", parcelas: 1, percentual: 3 },
+        { modalidade: "credito", bandeira: "ELO", parcelas: 6, percentual: 5.99 },
+      ]);
+      assert.deepEqual(patch.corpo.pix, { tipo: "PERCENTUAL", percentual: 0.99 });
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("PIX: trocar o tipo descarta o valor do outro; valor fixo vai sozinho", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/adquirentes", "Adquirente Fictícia A");
+      await s.pagina
+        .getByRole("row", { name: /Adquirente Fictícia A/ })
+        .getByRole("button", { name: "Editar adquirente" })
+        .click();
+      const d = s.dialogo();
+      await d.locator("#pix-PERCENTUAL").click();
+      await d.locator("#pix-percentual").fill("0,99");
+      await d.locator("#pix-FIXO").click();
+      assert.equal(await d.locator("#pix-percentual").count(), 0);
+      await d.locator("#pix-valorFixo").fill("0,50");
+      await d.getByRole("button", { name: "Salvar" }).click();
+      await s.pagina.getByText("Adquirente atualizada.").waitFor();
+      assert.deepEqual(s.backend.escritas[0].corpo.pix, { tipo: "FIXO", valorFixo: 0.5 });
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("detalhe da venda: tarifa repassada (6x), PIX fixo e registro anterior ao Item 4, a partir do snapshot", async () => {
+    const s = await novaSessao();
+    try {
+      s.backend.vendas.push(vendaComTarifas());
+      await s.abrir("/vendas/venda-ficticia-v8", "Itens da venda");
+      const blocos = s.pagina.getByTestId("tarifa-pagamento");
+      await blocos.first().waitFor();
+      assert.equal(await blocos.count(), 3);
+      const textos = (await blocos.allInnerTexts()).map((t) => t.replace(/\s+/g, " "));
+
+      // Rótulo do pagamento com adquirente: o nome do snapshot e as parcelas.
+      assert.equal(
+        (await s.pagina.getByTestId("rotulo-pagamento").first().innerText()).trim(),
+        "Cartão de crédito · Adquirente Fictícia A · 6x",
+      );
+
+      // Crédito 6x: repassada ao cliente, bandeira, acréscimo e total cobrado; líquido estimado = original.
+      assert.match(textos[0], /Repassada ao cliente/i);
+      assert.match(textos[0], /Tarifa específica da bandeira · tabela v3/);
+      assert.match(textos[0], /Crédito · 6x/);
+      assert.match(textos[0], /Bandeira Visa/);
+      assert.match(textos[0], /Valor original R\$\s180,00/);
+      assert.match(textos[0], /Acréscimo repassado R\$\s9,47/);
+      assert.match(textos[0], /Total cobrado R\$\s189,47/);
+      assert.match(textos[0], /Tarifa R\$\s9,47 \(5%\)/);
+      assert.match(textos[0], /Líquido estimado R\$\s180,00/);
+
+      // PIX fixo: absorvida pela loja, sem bandeira nem acréscimo.
+      assert.match(textos[1], /Absorvida pela loja/i);
+      assert.match(textos[1], /Tarifa PIX: valor fixo/);
+      assert.doesNotMatch(textos[1], /Bandeira|Acréscimo/);
+      assert.match(textos[1], /Tarifa R\$\s0,50 \(valor fixo\)/);
+      assert.match(textos[1], /Líquido estimado R\$\s19,50/);
+
+      // Snapshot antigo: loja absorveu, bandeira não registrada, original = bruto.
+      assert.match(textos[2], /Absorvida pela loja \(registro anterior\)/i);
+      assert.match(textos[2], /Bandeira Não registrada/);
+      assert.match(textos[2], /Total cobrado R\$\s30,00/);
+      assert.match(textos[2], /Líquido estimado R\$\s29,55/);
+      assert.equal(s.backend.escritas.length, 0);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("detalhe: PIX sem adquirente (isento), observação da venda e devolução parcial rateada por forma, a partir do gravado", async () => {
+    const s = await novaSessao();
+    try {
+      s.backend.vendas.push(vendaComEstornos());
+      await s.abrir("/vendas/venda-ficticia-v9", "Itens da venda");
+      const observacao = s.pagina.getByTestId("observacao-venda");
+      await observacao.waitFor();
+      assert.match(
+        (await observacao.innerText()).replace(/\s+/g, " "),
+        /Observação da venda PIX recebido em conta CNPJ Nubank\./i,
+      );
+
+      const tarifaPix = (
+        await s.pagina.getByTestId("tarifa-pagamento").first().innerText()
+      ).replace(/\s+/g, " ");
+      assert.match(tarifaPix, /PIX sem adquirente \(isento\)/);
+      assert.match(tarifaPix, /Adquirente Sem adquirente/);
+      assert.match(tarifaPix, /Tarifa R\$\s0,00 \(isento\)/);
+      assert.match(tarifaPix, /Líquido estimado R\$\s40,00/);
+
+      // Rótulo do PIX sem adquirente: "Sem adquirente", nunca "null" nem adquirente inventada.
+      const rotulos = (await s.pagina.getByTestId("rotulo-pagamento").allInnerTexts()).map((t) =>
+        t.trim(),
+      );
+      assert.equal(rotulos[0], "PIX · Sem adquirente");
+      assert.ok(
+        rotulos.every((r) => !/null/i.test(r)),
+        `rótulos: ${rotulos.join(" | ")}`,
+      );
+
+      const estornos = s.pagina.getByTestId("estornos-cancelamento");
+      await estornos.waitFor();
+      const pix = (await estornos.locator('[data-estorno="PIX"]').innerText()).replace(/\s+/g, " ");
+      assert.match(pix, /^PIX R\$\s20,00 Original R\$\s20,00$/);
+      const credito = (
+        await estornos.locator('[data-estorno="CARTAO_DE_CREDITO"]').innerText()
+      ).replace(/\s+/g, " ");
+      assert.match(credito, /Cartão de crédito · Adquirente Fictícia A R\$\s31,58/);
+      assert.match(
+        credito,
+        /Original R\$\s30,00 · acréscimo devolvido R\$\s1,58 · tarifa não recuperada R\$\s1,58/,
+      );
+      assert.doesNotMatch(
+        credito,
+        /tarifa recuperada/,
+        "tarifa recuperada não informada não aparece",
+      );
+      assert.equal(s.backend.escritas.length, 0);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("relatórios: aba Tarifas com totais (absorvidas × repassadas) e agrupamentos por adquirente, modalidade e bandeira", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/relatorios?aba=tarifas", "Total de tarifas");
+      const main = s.pagina.locator("main");
+      const texto = (await main.innerText()).replace(/\s+/g, " ");
+      assert.match(texto, /Valor processado R\$\s239,47/i);
+      assert.match(texto, /Total de tarifas R\$\s10,42/i);
+      assert.match(texto, /Absorvidas pela loja R\$\s0,95/);
+      assert.match(texto, /Repassadas aos clientes R\$\s9,47/i);
+      assert.match(texto, /Acréscimos cobrados R\$\s9,47/);
+      assert.doesNotMatch(texto, /lucro/i, "nenhum cálculo de lucro");
+      // Item 4 — cancelamentos e devoluções: devolvido, acréscimo devolvido/retido e tarifa não recuperada.
+      assert.match(texto, /Cancelamentos e devoluções R\$\s90,00/i);
+      assert.match(texto, /Acréscimos devolvidos R\$\s4,74 · retidos R\$\s4,73/);
+      assert.match(texto, /Tarifa não recuperada R\$\s4,74/i);
+
+      const linhas = async (nome) =>
+        (await s.pagina.getByRole("table", { name: nome }).locator("tbody tr").allInnerTexts()).map(
+          (t) => t.replace(/\s+/g, " ").trim(),
+        );
+      const porAdquirente = await linhas("Por adquirente");
+      assert.equal(porAdquirente.length, 2);
+      assert.match(
+        porAdquirente[0],
+        // Pagamentos · Processado · Tarifas · Absorvidas · Repassadas · Devolvido · Acréscimo devolvido · Não recuperada · Líquido
+        /^Adquirente Fictícia A 1 R\$\s189,47 R\$\s9,47 R\$\s0,00 R\$\s9,47 R\$\s90,00 R\$\s4,74 R\$\s4,74 R\$\s180,00$/,
+      );
+      assert.deepEqual(
+        (await linhas("Por modalidade")).map((l) => l.split(" ")[0]),
+        ["Crédito", "Débito", "PIX"],
+      );
+      const porBandeira = await linhas("Por bandeira");
+      assert.equal(porBandeira.length, 2, "o PIX não entra no agrupamento por bandeira");
+      assert.match(porBandeira[1], /^Não registrada/);
+
+      // O período escolhido vai na consulta.
+      await s.pagina.locator("#relatorios-de").fill("2026-12-01");
+      await esperarAte(
+        async () => s.backend.consultasTarifas.some((q) => q.de === "2026-12-01"),
+        "consulta com o período",
+      );
+      assert.equal(s.backend.escritas.length, 0);
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+// ─── Foco nos menus de ações que abrem diálogos (produtos e períodos) ─────────────────────────────────────────────
+
+describe("foco nos menus de ações: o menu não disputa o foco com o diálogo que abriu (produtos, coleções e campanhas)", () => {
+  /** Registra toda saída de foco de DENTRO de um diálogo para FORA dele (o menu roubando o foco). */
+  async function vigiarSaidasDeFoco(pagina) {
+    await pagina.evaluate(() => {
+      window.__saidasDeFoco = [];
+      const dentro = (el) => !!el?.closest?.('[role="dialog"],[role="alertdialog"]');
+      document.addEventListener(
+        "focusout",
+        (evento) => {
+          if (!dentro(evento.target) || (evento.relatedTarget && dentro(evento.relatedTarget)))
+            return;
+          window.__saidasDeFoco.push(
+            evento.relatedTarget
+              ? evento.relatedTarget.getAttribute("aria-label") ||
+                  evento.relatedTarget.getAttribute("role") ||
+                  "?"
+              : "BODY",
+          );
+        },
+        true,
+      );
+    });
+  }
+  const saidas = (s) => s.pagina.evaluate(() => window.__saidasDeFoco);
+  const focoDentroDoDialogo = (s) =>
+    s.pagina.evaluate(
+      () => !!document.activeElement?.closest('[role="dialog"],[role="alertdialog"]'),
+    );
+  const esperarFocoNoBotao = (s, rotulo) =>
+    s.pagina.waitForFunction(
+      (r) => document.activeElement?.getAttribute("aria-label") === r,
+      rotulo,
+    );
+
+  /** Diálogo comum (role=dialog) ou de confirmação (role=alertdialog). */
+  const modal = (s) => s.pagina.locator('[role="dialog"],[role="alertdialog"]');
+
+  /** Abre o menu pelo mouse e escolhe o item; espera o diálogo aparecer e o menu terminar de sair. */
+  async function escolherNoMenu(s, botao, item) {
+    await s.pagina.getByRole("button", { name: botao }).first().click();
+    await s.pagina.getByRole("menuitem", { name: item, exact: true }).click();
+    await modal(s).first().waitFor();
+    await s.pagina.getByRole("menu").waitFor({ state: "detached" });
+  }
+
+  test("coleção › Editar: foco dentro do diálogo, digitação imediata sem perda, Salvar fecha e o foco volta ao botão", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/colecoes", "Coleção Fictícia");
+      await vigiarSaidasDeFoco(s.pagina);
+      await escolherNoMenu(s, "Ações de Coleção Fictícia", "Editar");
+      await s.dialogo().getByText("Editar coleção").waitFor();
+      assert.equal(await focoDentroDoDialogo(s), true);
+      assert.deepEqual(await saidas(s), [], "o menu não tira o foco do diálogo");
+      const nome = s.dialogo().locator("#nome");
+      await nome.fill("");
+      await nome.pressSequentially("Coleção Revisada");
+      assert.equal(await nome.inputValue(), "Coleção Revisada", "nenhuma tecla perdida");
+      await s.dialogo().getByRole("button", { name: "Salvar" }).click();
+      await s.pagina.getByText("Coleção atualizada.").waitFor();
+      await s.dialogo().waitFor({ state: "detached" });
+      await esperarFocoNoBotao(s, "Ações de Coleção Revisada");
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("campanha › Editar: Cancelar e Esc fecham o diálogo e devolvem o foco ao botão 'Ações' (nunca ao documento)", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/campanhas", "Campanha Fictícia");
+      await vigiarSaidasDeFoco(s.pagina);
+      await escolherNoMenu(s, "Ações de Campanha Fictícia", "Editar");
+      await s.dialogo().getByText("Editar campanha").waitFor();
+      assert.equal(await focoDentroDoDialogo(s), true);
+      assert.deepEqual(await saidas(s), [], "o menu não tira o foco do diálogo");
+      await s.dialogo().getByRole("button", { name: "Cancelar" }).click();
+      await s.dialogo().waitFor({ state: "detached" });
+      await esperarFocoNoBotao(s, "Ações de Campanha Fictícia");
+
+      await s.pagina.evaluate(() => (window.__saidasDeFoco = []));
+      await escolherNoMenu(s, "Ações de Campanha Fictícia", "Editar");
+      assert.deepEqual(await saidas(s), [], "reabrir também não tira o foco do diálogo");
+      await s.pagina.keyboard.press("Escape");
+      await s.dialogo().waitFor({ state: "detached" });
+      await esperarFocoNoBotao(s, "Ações de Campanha Fictícia");
+      assert.equal(s.backend.escritas.length, 0, "cancelar não grava nada");
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("produto › Ativar promoção: foco no diálogo, digitação imediata sem perda; Esc devolve o foco ao botão", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/produtos", "Vestido Fictício");
+      await vigiarSaidasDeFoco(s.pagina);
+      await escolherNoMenu(s, /^Ações de Vestido Fictício/, "Ativar promoção");
+      await s.dialogo().getByRole("heading", { name: "Ativar promoção" }).waitFor();
+      assert.equal(await focoDentroDoDialogo(s), true);
+      assert.deepEqual(await saidas(s), []);
+      const preco = s.dialogo().locator("#precoPromocional");
+      await preco.fill("");
+      await preco.pressSequentially("99.90");
+      assert.equal(await preco.inputValue(), "99.90", "nenhuma tecla perdida");
+      const rotulo = await s.pagina.evaluate(() => {
+        // O botão de origem é o "Ações de …" do card cujo menu foi aberto (há mais de um produto fictício).
+        const botoes = [
+          ...document.querySelectorAll('button[aria-label^="Ações de Vestido Fictício"]'),
+        ];
+        return botoes[0]?.getAttribute("aria-label") ?? null;
+      });
+      await s.pagina.keyboard.press("Escape");
+      await s.dialogo().waitFor({ state: "detached" });
+      await esperarFocoNoBotao(s, rotulo);
+      assert.equal(s.backend.escritas.length, 0);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("produto › Excluir: o diálogo de confirmação recebe o foco; Cancelar devolve o foco ao botão", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/produtos", "Vestido Fictício");
+      await vigiarSaidasDeFoco(s.pagina);
+      await escolherNoMenu(s, /^Ações de Vestido Fictício/, "Excluir");
+      assert.equal(await focoDentroDoDialogo(s), true);
+      assert.deepEqual(await saidas(s), []);
+      await modal(s).getByRole("button", { name: "Cancelar" }).click();
+      await modal(s).waitFor({ state: "detached" });
+      await s.pagina.waitForFunction(() =>
+        document.activeElement?.getAttribute("aria-label")?.startsWith("Ações de Vestido Fictício"),
+      );
+      assert.equal(s.backend.escritas.length, 0);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("coleção › Inativar (sem diálogo): o menu mantém o padrão e o foco volta ao botão — nunca fica perdido", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/colecoes", "Coleção Fictícia");
+      await s.pagina.getByRole("button", { name: "Ações de Coleção Fictícia" }).click();
+      await s.pagina.getByRole("menuitem", { name: /^(Inativar|Ativar)$/ }).click();
+      await s.pagina.getByRole("menu").waitFor({ state: "detached" });
+      await esperarFocoNoBotao(s, "Ações de Coleção Fictícia");
+      assert.equal(await s.dialogo().count(), 0);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("teclado: Enter abre o menu, setas escolhem 'Editar', Enter abre o diálogo; Tab/Shift+Tab ficam no diálogo; Esc devolve o foco", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/colecoes", "Coleção Fictícia");
+      await vigiarSaidasDeFoco(s.pagina);
+      const botao = s.pagina.getByRole("button", { name: "Ações de Coleção Fictícia" });
+      await botao.focus();
+      await s.pagina.keyboard.press("Enter");
+      await s.pagina.getByRole("menu").waitFor();
+      // Navega até "Editar" só pelo teclado.
+      for (let i = 0; i < 6; i += 1) {
+        const atual = await s.pagina.evaluate(() => document.activeElement?.textContent?.trim());
+        if (atual === "Editar") break;
+        await s.pagina.keyboard.press("ArrowDown");
+      }
+      assert.equal(
+        await s.pagina.evaluate(() => document.activeElement?.textContent?.trim()),
+        "Editar",
+      );
+      await s.pagina.keyboard.press("Enter");
+      await s.dialogo().getByText("Editar coleção").waitFor();
+      await s.pagina.getByRole("menu").waitFor({ state: "detached" });
+      assert.equal(await focoDentroDoDialogo(s), true);
+      for (const tecla of [
+        "Tab",
+        "Tab",
+        "Tab",
+        "Shift+Tab",
+        "Shift+Tab",
+        "Shift+Tab",
+        "Shift+Tab",
+      ]) {
+        await s.pagina.keyboard.press(tecla);
+        assert.equal(await focoDentroDoDialogo(s), true, `foco preso no diálogo após ${tecla}`);
+      }
+      assert.deepEqual(await saidas(s), [], "Tab/Shift+Tab nunca levaram o foco para fora");
+      await s.pagina.keyboard.press("Escape");
+      await s.dialogo().waitFor({ state: "detached" });
+      await esperarFocoNoBotao(s, "Ações de Coleção Fictícia");
+    } finally {
+      await s.encerrar();
+    }
+  });
+});
+
+describe("foco nos menus de ações do card de pessoas (fornecedores e vendedores)", () => {
+  const focoDentroDoDialogo = (s) =>
+    s.pagina.evaluate(
+      () => !!document.activeElement?.closest('[role="dialog"],[role="alertdialog"]'),
+    );
+  const esperarFocoNoBotao = (s, rotulo) =>
+    s.pagina.waitForFunction(
+      (r) => document.activeElement?.getAttribute("aria-label") === r,
+      rotulo,
+    );
+
+  test("fornecedor › Editar: digitação imediata sem perda; Cancelar devolve o foco ao botão 'Ações'", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/fornecedores", "Fornecedor Fictício");
+      await s.pagina.getByRole("button", { name: "Ações de Fornecedor Fictício" }).click();
+      await s.pagina.getByRole("menuitem", { name: "Editar", exact: true }).click();
+      await s.dialogo().getByText("Editar fornecedor").waitFor();
+      await s.pagina.getByRole("menu").waitFor({ state: "detached" });
+      assert.equal(await focoDentroDoDialogo(s), true);
+      const nome = s.dialogo().locator("#nome");
+      await nome.fill("");
+      await nome.pressSequentially("Fornecedor Revisado");
+      assert.equal(await nome.inputValue(), "Fornecedor Revisado", "nenhuma tecla perdida");
+      await s.dialogo().getByRole("button", { name: "Cancelar" }).click();
+      await s.dialogo().waitFor({ state: "detached" });
+      await esperarFocoNoBotao(s, "Ações de Fornecedor Fictício");
+      assert.equal(s.backend.escritas.length, 0);
+    } finally {
+      await s.encerrar();
+    }
+  });
+
+  test("vendedora › Inativar (sem diálogo): o foco volta ao botão 'Ações' — nunca fica perdido no documento", async () => {
+    const s = await novaSessao();
+    try {
+      await s.abrir("/vendedores", "Vendedora Fictícia");
+      await s.pagina.getByRole("button", { name: "Ações de Vendedora Fictícia" }).click();
+      await s.pagina.getByRole("menuitem", { name: /^(Inativar|Ativar)$/ }).click();
+      await s.pagina.getByRole("menu").waitFor({ state: "detached" });
+      await esperarFocoNoBotao(s, "Ações de Vendedora Fictícia");
+      assert.equal(await s.dialogo().count(), 0);
     } finally {
       await s.encerrar();
     }
