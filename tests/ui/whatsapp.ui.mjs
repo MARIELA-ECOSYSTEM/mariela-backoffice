@@ -31,8 +31,21 @@ async function esperarAte(condicao, descricao, timeout = 15_000) {
 
 // ─── Dados fictícios ───────────────────────────────────────────────────────────────────────────────────────────────
 
-const hoje = new Date();
-const mmdd = `${String(hoje.getMonth() + 1).padStart(2, "0")}-${String(hoje.getDate()).padStart(2, "0")}`;
+/**
+ * Mês e dia de HOJE no fuso da loja, como o app (`src/utils/data-brasilia.ts`, `FUSO_DA_LOJA`) — nunca no fuso do
+ * processo: no GitHub Actions ele é UTC e, das 21h às 23h59 de Brasília, já seria o dia seguinte (CI #61: a aba "Hoje"
+ * ficava vazia). `formatToParts` com o fuso explícito dá o mesmo resultado em qualquer fuso do processo.
+ */
+const partesDeHoje = Object.fromEntries(
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Sao_Paulo",
+    month: "2-digit",
+    day: "2-digit",
+  })
+    .formatToParts(new Date())
+    .map((parte) => [parte.type, parte.value]),
+);
+const mmdd = `${partesDeHoje.month}-${partesDeHoje.day}`;
 const ANA = "65f1a2b3c4d5e6f7a8b9c0d1";
 const BIA = "65f1a2b3c4d5e6f7a8b9c0d2";
 const CRIS = "65f1a2b3c4d5e6f7a8b9c0d3";
