@@ -2455,6 +2455,26 @@ describe("Item 4 — tarifas: grade da adquirente, PIX, detalhe da venda e relat
 // ─── Foco nos menus de ações que abrem diálogos (produtos e períodos) ─────────────────────────────────────────────
 
 describe("foco nos menus de ações: o menu não disputa o foco com o diálogo que abriu (produtos, coleções e campanhas)", () => {
+  /**
+   * Navega pelas setas até o item `rotulo`. O Radix move o foco de forma ASSÍNCRONA (setTimeout) depois de cada seta:
+   * ler `document.activeElement` logo após a tecla ainda vê o item anterior (falha intermitente "Visualizar" no CI).
+   * Por isso espera o foco estar num item do menu e, a cada seta, espera o foco MUDAR antes de ler de novo.
+   */
+  async function navegarNoMenuAte(pagina, rotulo, maxTeclas) {
+    const focoAtual = () =>
+      pagina.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+    await pagina.waitForFunction(() => document.activeElement?.getAttribute("role") === "menuitem");
+    for (let i = 0; i < maxTeclas; i += 1) {
+      const atual = await focoAtual();
+      if (atual === rotulo) return;
+      await pagina.keyboard.press("ArrowDown");
+      await pagina.waitForFunction(
+        (anterior) => (document.activeElement?.textContent?.trim() ?? "") !== anterior,
+        atual,
+      );
+    }
+  }
+
   /** Registra toda saída de foco de DENTRO de um diálogo para FORA dele (o menu roubando o foco). */
   async function vigiarSaidasDeFoco(pagina) {
     await pagina.evaluate(() => {
@@ -2618,11 +2638,7 @@ describe("foco nos menus de ações: o menu não disputa o foco com o diálogo q
       await s.pagina.keyboard.press("Enter");
       await s.pagina.getByRole("menu").waitFor();
       // Navega até "Editar" só pelo teclado.
-      for (let i = 0; i < 6; i += 1) {
-        const atual = await s.pagina.evaluate(() => document.activeElement?.textContent?.trim());
-        if (atual === "Editar") break;
-        await s.pagina.keyboard.press("ArrowDown");
-      }
+      await navegarNoMenuAte(s.pagina, "Editar", 6);
       assert.equal(
         await s.pagina.evaluate(() => document.activeElement?.textContent?.trim()),
         "Editar",

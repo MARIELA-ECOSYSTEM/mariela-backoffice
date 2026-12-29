@@ -1553,6 +1553,26 @@ describe("Fase 8.6 — pendências de vendas e fiado no caixa", () => {
 // ─── Foco no menu do usuário (cabeçalho) → "Alterar minha senha" ──────────────────────────────────────────────────
 
 describe("menu do usuário: 'Alterar minha senha' não tem o foco disputado pelo menu", () => {
+  /**
+   * Navega pelas setas até o item `rotulo`. O Radix move o foco de forma ASSÍNCRONA (setTimeout) depois de cada seta:
+   * ler `document.activeElement` logo após a tecla ainda vê o item anterior (mesma corrida que falhou no CI em
+   * integracao.ui.mjs). Por isso espera o foco estar num item do menu e, a cada seta, espera o foco MUDAR.
+   */
+  async function navegarNoMenuAte(pagina, rotulo, maxTeclas) {
+    const focoAtual = () =>
+      pagina.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+    await pagina.waitForFunction(() => document.activeElement?.getAttribute("role") === "menuitem");
+    for (let i = 0; i < maxTeclas; i += 1) {
+      const atual = await focoAtual();
+      if (atual === rotulo) return;
+      await pagina.keyboard.press("ArrowDown");
+      await pagina.waitForFunction(
+        (anterior) => (document.activeElement?.textContent?.trim() ?? "") !== anterior,
+        atual,
+      );
+    }
+  }
+
   /** Registra toda saída de foco de DENTRO do diálogo para FORA dele (o menu roubando o foco). */
   async function vigiarSaidasDeFoco(pagina) {
     await pagina.evaluate(() => {
@@ -1638,11 +1658,7 @@ describe("menu do usuário: 'Alterar minha senha' não tem o foco disputado pelo
       await s.pagina.getByRole("button", { name: "Menu do usuário" }).focus();
       await s.pagina.keyboard.press("Enter");
       await s.pagina.getByRole("menu").waitFor();
-      for (let i = 0; i < 4; i += 1) {
-        const atual = await s.pagina.evaluate(() => document.activeElement?.textContent?.trim());
-        if (atual === "Alterar minha senha") break;
-        await s.pagina.keyboard.press("ArrowDown");
-      }
+      await navegarNoMenuAte(s.pagina, "Alterar minha senha", 4);
       assert.equal(
         await s.pagina.evaluate(() => document.activeElement?.textContent?.trim()),
         "Alterar minha senha",
